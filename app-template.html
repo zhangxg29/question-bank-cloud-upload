@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>我考 · 智能刷题系统</title>
+<style>
+:root{
+  --bg:#f4f6f8; --card:#fff; --line:#e5e8ec;
+  --pri:#0f6e6e; --pri-d:#0a5252; --pri-bg:#e6f2f2;
+  --warn:#c0392b; --ok:#1e8449; --mute:#7a8794;
+  --txt:#1f2a35; --txt2:#5a6773;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt);font-size:15px;line-height:1.55;overflow:hidden}
+button{font-family:inherit;font-size:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,select{font-family:inherit;font-size:inherit}
+
+/* 布局 */
+#app{height:100%;display:flex;flex-direction:column;max-width:720px;margin:0 auto;box-shadow:0 0 20px rgba(0,0,0,.05)}
+header{padding:14px 16px 10px;background:var(--card);border-bottom:1px solid var(--line);flex:0 0 auto}
+header h1{font-size:18px;font-weight:600;color:var(--pri-d);display:flex;align-items:center;gap:8px}
+header .sub{font-size:12px;color:var(--mute);margin-top:2px}
+main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:smooth;padding:12px 14px 80px}
+nav{flex:0 0 auto;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:8px 0 10px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mute)}
+nav button.on{color:var(--pri);font-weight:600}
+nav button .ic{font-size:20px;line-height:1}
+
+/* 通用卡片 */
+.card{background:var(--card);border-radius:10px;padding:14px;margin-bottom:10px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.muted{color:var(--mute);font-size:12px}
+.pri-btn{background:var(--pri);color:#fff;padding:11px 16px;border-radius:8px;font-weight:600;width:100%;text-align:center}
+.pri-btn:active{background:var(--pri-d)}
+.sec-btn{background:var(--pri-bg);color:var(--pri);padding:9px 14px;border-radius:8px;font-weight:500}
+.danger-btn{background:#fdecea;color:var(--warn);padding:9px 14px;border-radius:8px}
+select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+
+/* 等级选择 */
+.level-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.level-grid button{padding:10px 4px;border-radius:8px;background:#f0f3f6;font-weight:500;border:2px solid transparent;text-align:center}
+.level-grid button.on{background:var(--pri-bg);border-color:var(--pri);color:var(--pri-d);font-weight:600}
+.level-grid button .cnt{display:block;font-size:11px;color:var(--mute);font-weight:400;margin-top:2px}
+
+/* 驾驶舱 */
+.lvl-card{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.lvl-card:last-child{border-bottom:none}
+.lvl-card .pct{font-size:20px;font-weight:700;color:var(--pri)}
+.lvl-card .stat{font-size:12px;color:var(--mute);margin-top:2px}
+.bar{height:4px;background:#eef1f4;border-radius:2px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--pri);border-radius:2px}
+
+/* 题目卡片 */
+.q-type{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:var(--pri-bg);color:var(--pri);margin-right:6px}
+.q-type.multi{background:#fff3e0;color:#c77800}
+.q-type.judge{background:#e8f0fe;color:#1a5fb4}
+.q-stem{font-size:16px;margin:10px 0 14px;white-space:pre-wrap}
+.opt{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;cursor:pointer;background:#fff}
+.opt .k{flex:0 0 24px;height:24px;border-radius:50%;border:1.5px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px}
+.opt.correct{border-color:var(--ok);background:#eafaf0}
+.opt.correct .k{background:var(--ok);color:#fff;border-color:var(--ok)}
+.opt.wrong{border-color:var(--warn);background:#fdecea}
+.opt.wrong .k{background:var(--warn);color:#fff;border-color:var(--warn)}
+.opt.dis{pointer-events:none;opacity:.85}
+.analysis{margin-top:12px;padding:11px 12px;background:#f8f9fb;border-radius:8px;font-size:13px;color:var(--txt2);display:none}
+.analysis.show{display:block}
+.analysis b{color:var(--ok)}
+.analysis.wrong b{color:var(--warn)}
+
+/* 刷题底栏 */
+.qnav{display:flex;gap:8px;margin-top:14px}
+.qnav button{flex:1;padding:10px;border-radius:8px;font-weight:500}
+.qnav .prev{background:#eef1f4}
+.qnav .next{background:var(--pri);color:#fff}
+.qnav .fav{flex:0 0 48px;background:#fff8e1;color:#c77800;border:1px solid #ffe082}
+
+/* 考试 */
+.exam-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.timer{font-size:22px;font-weight:700;color:var(--pri);font-variant-numeric:tabular-nums}
+.timer.urgent{color:var(--warn)}
+.sheet{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
+.sheet button{aspect-ratio:1;border-radius:6px;background:#eef1f4;font-size:12px;font-weight:500}
+.sheet button.on{background:var(--pri);color:#fff}
+.sheet button.done{background:var(--pri-bg);color:var(--pri)}
+.sheet button.right{background:#eafaf0;color:var(--ok)}
+.sheet button.wrong{background:#fdecea;color:var(--warn)}
+.score-big{font-size:56px;font-weight:700;text-align:center;color:var(--pri);margin:10px 0}
+
+/* 错藏/列表 */
+.list-item{padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.list-item:last-child{border-bottom:none}
+.list-item .meta{font-size:11px;color:var(--mute);margin-top:3px}
+
+/* 弹窗 */
+.modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal-mask.show{display:flex}
+.modal{background:#fff;border-radius:12px;padding:18px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto}
+.modal h3{font-size:16px;margin-bottom:12px}
+
+/* toast */
+#toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:rgba(0,0,0,.78);color:#fff;padding:9px 18px;border-radius:20px;font-size:13px;z-index:99;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+
+.empty{text-align:center;color:var(--mute);padding:40px 20px;font-size:13px}
+.section-t{font-size:13px;color:var(--mute);margin:14px 4px 8px;font-weight:600}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:4px;background:#eef1f4;color:var(--txt2);margin-right:4px}
+
+/* 隐藏 Netlify 徽章 */
+.netlify-badge, div[class*="netlify"], a[href*="netlify.com"][class*="badge"]{
+  display:none !important; visibility:hidden !important; width:0 !important; height:0 !important;
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>📘 我考 · 智能刷题</h1>
+    <div class="sub" id="hdrSub">输气工技能鉴定</div>
+  </header>
+  <main id="main"></main>
+  <nav id="nav">
+    <button data-tab="home" class="on"><span class="ic">🏠</span>首页</button>
+    <button data-tab="practice"><span class="ic">✏️</span>刷题</button>
+    <button data-tab="exam"><span class="ic">📝</span>考试</button>
+    <button data-tab="box"><span class="ic">⭐</span>错藏</button>
+    <button data-tab="me"><span class="ic">👤</span>我的</button>
+  </nav>
+</div>
+<div class="modal-mask" id="modalMask"><div class="modal" id="modalBody"></div></div>
+<div id="toast"></div>
+
+<script>
+/*__BANK_DATA__*/
+// ============== Supabase 云端配置（直接调REST API，不依赖SDK） ==============
+const SUPABASE_URL = 'https://nhzlueflodhoqdrdpjub.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_GgUc0-EwGfOSTCXLrrXPtA_H_3jhxWj';
+const SB_HEADERS = {
+  apikey: SUPABASE_KEY,
+  Authorization: 'Bearer ' + SUPABASE_KEY,
+  'Content-Type': 'application/json',
+  Prefer: 'return=representation'
+};
+let cloudOK = false;
+
+// 简单fetch封装
+async function sbFetch(path, method='GET', body){
+  const opt = { method, headers: {...SB_HEADERS} };
+  if(body) opt.body = JSON.stringify(body);
+  const r = await fetch(SUPABASE_URL + '/rest/v1/' + path, opt);
+  if(!r.ok){
+    const txt = await r.text();
+    throw new Error('SB '+r.status+': '+txt.slice(0,200));
+  }
+  if(r.status===204) return null;
+  return r.json();
+}
+</script>
+<script>
+'use strict';
+// ============== 状态管理 ==============
+const LS_KEY = 'wokao_state_v1';
+const DEFAULT_STATE = {
+  name: '',
+  userId: null,
+  level: 'junior',          // 当前等级
+  progress: {},             // qid -> {done, correct, ts}
+  fav: [],                  // 收藏 qid 列表
+  wrong: [],                 // 错题 qid 列表
+  exams: [],                // 考试记录
+  settings: { dailyGoal: 20 }
+};
+let S = loadState();
+function loadState(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(raw) return Object.assign({}, DEFAULT_STATE, JSON.parse(raw));
+  }catch(e){}
+  return JSON.parse(JSON.stringify(DEFAULT_STATE));
+}
+function saveState(){
+  localStorage.setItem(LS_KEY, JSON.stringify(S));
+  cloudSync();
+}
+
+// ============== 云端同步（防抖批量写） ==============
+let syncTimer = null;
+function cloudSync(){
+  if(!S.userId) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(flushCloud, 1500);
+}
+async function flushCloud(){
+  if(!S.userId) return;
+  try {
+    const uid = S.userId;
+    // 1. 进度upsert（按user_id+question_id联合主键）
+    const progRows = Object.entries(S.progress).map(([qid,p])=>({
+      user_id: uid, question_id: qid,
+      done: !!p.done, correct: !!p.correct, updated_at: new Date(p.ts||Date.now()).toISOString()
+    }));
+    for(let i=0;i<progRows.length;i+=400){
+      await sbFetch('user_progress?on_conflict=user_id,question_id', 'POST', progRows.slice(i,i+400));
+    }
+    // 2. 收藏（先查已有，再补插）
+    if(S.fav.length){
+      const exist = await sbFetch('user_favorites?user_id=eq.'+uid+'&select=question_id');
+      const existSet = new Set(exist.map(x=>x.question_id));
+      const toInsert = S.fav.filter(qid=>!existSet.has(qid)).map(qid=>({user_id:uid, question_id:qid}));
+      if(toInsert.length) await sbFetch('user_favorites', 'POST', toInsert);
+    }
+    cloudOK = true;
+  } catch(e){
+    console.warn('cloud sync fail', e);
+    cloudOK = false;
+  }
+}
+
+async function cloudPull(userId){
+  try {
+    const [pg, fav, exams] = await Promise.all([
+      sbFetch('user_progress?user_id=eq.'+userId+'&select=question_id,done,correct,updated_at'),
+      sbFetch('user_favorites?user_id=eq.'+userId+'&select=question_id'),
+      sbFetch('exam_records?user_id=eq.'+userId+'&order=created_at.desc')
+    ]);
+    S.progress = {};
+    pg.forEach(r=>{
+      S.progress[r.question_id] = { done:r.done, correct:r.correct, ts:new Date(r.updated_at).getTime() };
+    });
+    S.fav = fav.map(r=>r.question_id);
+    S.exams = exams.map(r=>({
+      date: r.created_at, level: r.level, score: r.score,
+      totalCount: r.total_count, rightCount: r.right_count, durationSec: r.duration_sec
+    }));
+    cloudOK = true;
+    saveState();
+    render();
+  } catch(e){
+    console.warn('cloud pull fail', e);
+    cloudOK = false;
+  }
+}
+
+async function cloudLogin(nickname){
+  try {
+    let users = await sbFetch('app_users?nickname=eq.'+encodeURIComponent(nickname));
+    let uid;
+    if(users && users.length){
+      uid = users[0].id;
+    } else {
+      const inserted = await sbFetch('app_users', 'POST', {nickname});
+      uid = inserted[0].id;
+    }
+    S.userId = uid;
+    S.name = nickname;
+    localStorage.setItem(LS_KEY, JSON.stringify(S));
+    await cloudPull(uid);
+    return true;
+  } catch(e){
+    console.warn('login fail', e);
+    toast('登录失败：'+(e.message||'网络错误'));
+    return false;
+  }
+}
+
+const ADMIN_NAME = '滨州管道';
+const ADMIN_PWD = '123';
+let isAdmin = false;
+
+function showLogin(){
+  openModal(`
+    <h3>👤 登录</h3>
+    <div class="muted" style="margin-bottom:10px">输入你的名字（部门内唯一），做题进度自动云同步。</div>
+    <input id="loginName" placeholder="你的昵称" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px" value="${S.name||''}">
+    <div id="pwdWrap" style="display:none;margin-bottom:12px">
+      <input id="loginPwd" type="password" placeholder="管理员密码" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px">
+    </div>
+    <button class="pri-btn" id="btnDoLogin">进 入</button>
+  `);
+  const nameInput = document.getElementById('loginName');
+  const pwdWrap = document.getElementById('pwdWrap');
+  nameInput.focus();
+  nameInput.oninput = ()=>{
+    pwdWrap.style.display = (nameInput.value.trim()===ADMIN_NAME)?'block':'none';
+  };
+  document.getElementById('btnDoLogin').onclick = async ()=>{
+    const n = nameInput.value.trim();
+    if(!n){ toast('请输入昵称'); return; }
+    if(n===ADMIN_NAME){
+      const p = document.getElementById('loginPwd').value.trim();
+      if(p!==ADMIN_PWD){ toast('管理员密码错误'); return; }
+      isAdmin = true;
+      S.name = ADMIN_NAME; S.userId = null;
+      localStorage.setItem(LS_KEY, JSON.stringify(S));
+      closeModal();
+      toast('管理员模式已开启');
+      showAdminPanel();
+      return;
+    }
+    isAdmin = false;
+    const ok = await cloudLogin(n);
+    if(ok){ closeModal(); toast('欢迎，'+n); render(); }
+  };
+  nameInput.addEventListener('keydown', e=>{
+    if(e.key==='Enter') document.getElementById('btnDoLogin').click();
+  });
+}
+
+async function showAdminPanel(){
+  curTab = 'me';
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+  document.querySelector('[data-tab=me]').classList.add('on');
+  const main = document.getElementById('main');
+  main.innerHTML = '<div class="card"><b>📊 管理员面板</b><div class="muted" style="margin-top:6px">正在加载全员数据...</div></div>';
+  try {
+    const [users, prog, exams] = await Promise.all([
+      sbFetch('app_users?select=*&order=created_at.desc'),
+      sbFetch('user_progress?select=user_id,done,correct'),
+      sbFetch('exam_records?select=*&order=created_at.desc')
+    ]);
+    const userMap = {};
+    users.forEach(u=>{
+      const ue = { id:u.id, name:u.nickname, created:u.created_at, done:0, right:0, exams:[] };
+      prog.filter(p=>p.user_id===u.id).forEach(p=>{
+        if(p.done){ ue.done++; if(p.correct) ue.right++; }
+      });
+      exams.filter(e=>e.user_id===u.id).forEach(e=>ue.exams.push(e));
+      userMap[u.id] = ue;
+    });
+    const list = Object.values(userMap).sort((a,b)=>b.exams.length-a.exams.length);
+    let html = `
+      <div class="card">
+        <div class="row">
+          <div><b>📊 管理员面板</b></div>
+          <button class="sec-btn" id="btnExitAdmin">退出管理</button>
+        </div>
+        <div class="muted" style="margin-top:6px">共 ${list.length} 人注册 · ${exams.length} 次考试记录</div>
+      </div>`;
+    if(list.length===0){
+      html += '<div class="card"><div class="empty">还没有用户注册</div></div>';
+    } else {
+      list.forEach(u=>{
+        const acc = u.done? Math.round(u.right/u.done*100):0;
+        const lastExam = u.exams[0];
+        html += `
+        <div class="card">
+          <div class="row">
+            <div>
+              <b>${u.name}</b>
+              <div style="font-size:12px;color:var(--mute);margin-top:2px">注册：${new Date(u.created).toLocaleDateString()} · 已做 ${u.done} 题 · 正确率 ${acc}%</div>
+            </div>
+            <div style="text-align:right">
+              ${lastExam? `<div style="font-size:20px;font-weight:700;color:${lastExam.score>=60?'var(--ok)':'var(--warn)'}">${lastExam.score}分</div>
+              <div style="font-size:11px;color:var(--mute)">${levelName(lastExam.level)} · ${new Date(lastExam.created_at).toLocaleDateString()}</div>`:'<div style="font-size:12px;color:var(--mute)">未考试</div>'}
+            </div>
+          </div>
+          ${u.exams.length?`<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)">近${Math.min(5,u.exams.length)}次：${u.exams.slice(0,5).map(e=>e.score+'分').join(' / ')}</div>`:''}
+        </div>`;
+      });
+    }
+    main.innerHTML = html;
+    document.getElementById('btnExitAdmin').onclick = ()=>{ isAdmin=false; render(); };
+  } catch(e){
+    main.innerHTML = '<div class="card"><div class="empty">加载失败：'+e.message+'</div></div>';
+  }
+}
+function toast(t){
+  const el = document.getElementById('toast');
+  el.textContent = t; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(()=>el.classList.remove('show'), 1600);
+}
+function openModal(html){
+  document.getElementById('modalBody').innerHTML = html;
+  document.getElementById('modalMask').classList.add('show');
+}
+function closeModal(){ document.getElementById('modalMask').classList.remove('show'); }
+document.getElementById('modalMask').addEventListener('click', e=>{
+  if(e.target.id==='modalMask') closeModal();
+});
+
+// ============== 题库访问层 ==============
+const JOB = BANK_DATA.jobs[0];
+const ALL_Q = JOB.theory;
+const ALL_P = JOB.practical;
+const QMAP = {}; ALL_Q.forEach(q=>QMAP[q.id]=q);
+
+// 等级 -> 该等级可见题目（公共基础 + 本等级专属）
+function questionsForLevel(lvl){
+  if(lvl==='common') return ALL_Q.filter(q=>q.level==='common');
+  return ALL_Q.filter(q=>q.level==='common' || q.level===lvl);
+}
+function levelName(lvl){
+  const f = BANK_DATA.levels.find(l=>l.code===lvl);
+  return f ? f.name : lvl;
+}
+// 统计某等级做题情况
+function statForLevel(lvl){
+  const qs = questionsForLevel(lvl);
+  let done=0, right=0;
+  qs.forEach(q=>{
+    const p = S.progress[q.id];
+    if(p && p.done){ done++; if(p.correct) right++; }
+  });
+  return { total: qs.length, done, right, acc: done? Math.round(right/done*100):0, pct: qs.length? Math.round(done/qs.length*100):0 };
+}
+
+// ============== 路由 ==============
+let curTab = 'home';
+document.querySelectorAll('#nav button').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    curTab = b.dataset.tab;
+    render();
+  });
+});
+
+// ============== 页面渲染 ==============
+function render(){
+  document.getElementById('hdrSub').textContent = JOB.name + ' · ' + levelName(S.level) + '题库';
+  const main = document.getElementById('main');
+  if(curTab==='home') main.innerHTML = renderHome();
+  else if(curTab==='practice') main.innerHTML = renderPractice();
+  else if(curTab==='exam') main.innerHTML = renderExam();
+  else if(curTab==='box') main.innerHTML = renderBox();
+  else if(curTab==='me') main.innerHTML = renderMe();
+  bindPageEvents();
+  main.scrollTop = 0;
+}
+
+// ---------- 首页 ----------
+function renderHome(){
+  const lvlOrder = ['junior','middle','senior','technician','senior_tech'];
+  let cards = lvlOrder.map(l=>{
+    const st = statForLevel(l);
+    return `<div class="lvl-card" data-golevel="${l}" style="cursor:pointer">
+      <div>
+        <div style="font-weight:600;font-size:16px">${levelName(l)}</div>
+        <div class="stat">共 ${st.total} 题 · 已做 ${st.done} · 正确率 ${st.acc}%</div>
+        <div class="bar"><i style="width:${st.pct}%"></i></div>
+      </div>
+      <div class="pct">${st.pct}%</div>
+    </div>`;
+  }).join('');
+
+  // 今日练习
+  const todayStr = new Date().toDateString();
+  let todayDone = 0;
+  Object.values(S.progress).forEach(p=>{
+    if(p.done && new Date(p.ts).toDateString()===todayDone) {}
+    if(p.done && new Date(p.ts).toDateString()===todayStr) todayDone++;
+  });
+  const goal = S.settings.dailyGoal;
+  const pctToday = Math.min(100, Math.round(todayDone/goal*100));
+
+  return `
+    <div class="card">
+      <div class="row">
+        <div><b>当前等级：${levelName(S.level)}</b></div>
+        <button class="sec-btn" id="btnChangeLevel">切换</button>
+      </div>
+      <div class="section-t">选择等级（含公共基础）</div>
+      <div class="level-grid" id="levelGrid">
+        ${lvlOrder.map(l=>`<button data-lvl="${l}" class="${S.level===l?'on':''}">${levelName(l)}<span class="cnt">${questionsForLevel(l).length}题</span></button>`).join('')}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><b>🎯 今日练习</b></div>
+        <div class="muted">目标 ${goal} 题</div>
+      </div>
+      <div style="font-size:28px;font-weight:700;margin:8px 0">${todayDone}<span class="muted" style="font-size:14px"> / ${goal}</span></div>
+      <div class="bar"><i style="width:${pctToday}%"></i></div>
+      <button class="pri-btn" style="margin-top:12px" id="btnStartToday">开始今日练习</button>
+    </div>
+
+    <div class="card">
+      <b>📊 五等级学习驾驶舱</b>
+      <div style="margin-top:6px">${cards}</div>
+    </div>
+
+    <div class="card">
+      <b>🛠 实操项目背记</b>
+      <div class="muted" style="margin:6px 0 10px">${ALL_P.length} 个操作项目（初${ALL_P.filter(p=>p.level==='junior').length} / 中${ALL_P.filter(p=>p.level==='middle').length} / 高${ALL_P.filter(p=>p.level==='senior').length}）</div>
+      <button class="sec-btn" id="btnPracList" style="width:100%">查看实操项目卡</button>
+    </div>
+  `;
+}
+
+// ---------- 刷题 ----------
+let P = null; // 刷题会话
+function renderPractice(){
+  if(!P){
+    // 配置页
+    const qs = questionsForLevel(S.level);
+    // 章节列表
+    const secMap = {};
+    qs.forEach(q=>{ secMap[q.sec_code] = secMap[q.sec_code] || {name:q.sec_name, count:0}; secMap[q.sec_code].count++; });
+    const secOpts = ['<option value="">全部章节</option>'] + Object.keys(secMap).sort().map(c=>`<option value="${c}">${c} ${secMap[c].name}（${secMap[c].count}）</option>`).join('');
+    return `
+      <div class="card">
+        <b>✏️ 刷题设置</b>
+        <div class="section-t">当前等级：${levelName(S.level)}（共 ${qs.length} 题，含公共基础）</div>
+        <div style="margin-bottom:10px">
+          <label class="muted">章节</label>
+          <select id="pSec">${secOpts}</select>
+        </div>
+        <div style="margin-bottom:10px">
+          <label class="muted">题型</label>
+          <select id="pType">
+            <option value="">全部题型</option>
+            <option value="single">单选题</option>
+            <option value="judge">判断题</option>
+            <option value="multiple">多选题</option>
+          </select>
+        </div>
+        <div style="margin-bottom:10px">
+          <label class="muted">顺序</label>
+          <select id="pOrder">
+            <option value="seq">顺序练习</option>
+            <option value="rand">随机练习</option>
+            <option value="wrong">只练错题</option>
+            <option value="fav">只练收藏</option>
+          </select>
+        </div>
+        <div style="margin-bottom:14px">
+          <label class="muted">模式</label>
+          <select id="pMode">
+            <option value="answer">答题模式（选完判分）</option>
+            <option value="blind">背题模式（直接看答案）</option>
+          </select>
+        </div>
+        <button class="pri-btn" id="btnStartPractice">开始刷题</button>
+      </div>
+    `;
+  }
+  // 刷题进行中
+  const q = P.list[P.idx];
+  const p = S.progress[q.id];
+  const answered = P.answers[q.id];
+  const typeLabel = {single:'单选题',judge:'判断题',multiple:'多选题'}[q.type];
+  const typeCls = {single:'',judge:'judge',multiple:'multi'}[q.type];
+  let optsHtml;
+  if(q.type==='judge'){
+    optsHtml = ['√','×'].map(k=>{
+      let cls = 'opt';
+      if(P.mode==='answer'){
+        if(answered){
+          if(k===q.answer) cls+=' correct dis';
+          else if(answered===k) cls+=' wrong dis';
+          else cls+=' dis';
+        }
+      } else if(P.mode==='blind'){
+        if(k===q.answer) cls+=' correct';
+        else cls+=' dis';
+      }
+      return `<div class="${cls}"><div class="k">${k}</div><div>${k==='√'?'正确':'错误'}</div></div>`;
+    }).join('');
+  } else {
+    optsHtml = q.options.map(o=>{
+      let cls = 'opt';
+      if(P.mode==='answer'){
+        if(answered){
+          const ansSet = q.answer.split(',');
+          if(ansSet.includes(o.k)) cls+=' correct dis';
+          else if((answered||'').includes(o.k)) cls+=' wrong dis';
+          else cls+=' dis';
+        }
+      } else if(P.mode==='blind'){
+        const ansSet = q.answer.split(',');
+        if(ansSet.includes(o.k)) cls+=' correct';
+        else cls+=' dis';
+      }
+      return `<div class="${cls}" data-opt="${o.k}"><div class="k">${o.k}</div><div>${o.t}</div></div>`;
+    }).join('');
+  }
+  const showAnalysis = (P.mode==='blind') || (P.mode==='answer' && answered);
+  const isFav = S.fav.includes(q.id);
+  const noOptWarn = (q.type!=='judge' && (q.no_options || q.options.length<2))
+    ? `<div style="padding:10px;background:#fff8e1;border:1px dashed #ffe082;border-radius:8px;color:#8a6d00;font-size:12px;margin-bottom:10px">
+        ⚠️ 本题原始 Word 中含图片/特殊排版，选项文字未完整识别。<br>正确答案：<b>${q.answer}</b>。详见原文档。
+      </div>` : '';
+  return `
+    <div class="row" style="margin-bottom:8px">
+      <div class="muted">${P.idx+1} / ${P.list.length}</div>
+      <div class="bar" style="flex:1;margin:0 10px"><i style="width:${Math.round((P.idx+1)/P.list.length*100)}%"></i></div>
+      <button class="muted" id="btnExitP" style="padding:4px 8px">退出</button>
+    </div>
+    <div class="card">
+      <div><span class="q-type ${typeCls}">${typeLabel}</span><span class="tag">${q.sec_code} ${q.sec_name}</span></div>
+      <div class="q-stem">${q.stem}</div>
+      ${noOptWarn}
+      ${optsHtml}
+      <div class="analysis ${showAnalysis?'show':''} ${answered && answered!==q.answer?'wrong':''}">
+        <div>✅ 正确答案：<b>${q.type==='judge'?(q.answer==='√'?'正确':'错误'):q.answer}</b></div>
+        ${q.fix?`<div style="margin-top:6px">📝 ${q.fix}</div>`:''}
+      </div>
+      <div class="qnav">
+        <button class="prev" id="btnPrev">上一题</button>
+        <button class="fav" id="btnFav" title="收藏">${isFav?'★':'☆'}</button>
+        <button class="next" id="btnNext">${P.idx===P.list.length-1?'完成':'下一题'}</button>
+      </div>
+    </div>
+  `;
+}
+
+// ---------- 考试 ----------
+let E = null; // 考试会话
+function renderExam(){
+  if(!E){
+    const qs = questionsForLevel(S.level);
+    const single = qs.filter(q=>q.type==='single').length;
+    const judge = qs.filter(q=>q.type==='judge').length;
+    const multi = qs.filter(q=>q.type==='multiple').length;
+    return `
+      <div class="card">
+        <b>📝 模拟考试</b>
+        <div class="section-t">等级：${levelName(S.level)}（题库：单选${single} / 判断${judge} / 多选${multi}）</div>
+        <div style="margin-bottom:10px">
+          <label class="muted">组卷题量</label>
+          <select id="eCount">
+            <option value="50">50 题（快速自测）</option>
+            <option value="100" selected>100 题（标准卷）</option>
+          </select>
+        </div>
+        <div style="margin-bottom:14px">
+          <label class="muted">考试时长</label>
+          <select id="eMin">
+            <option value="30">30 分钟</option>
+            <option value="60" selected>60 分钟</option>
+            <option value="90">90 分钟</option>
+          </select>
+        </div>
+        <button class="pri-btn" id="btnStartExam">开始考试</button>
+      </div>
+      <div class="card">
+        <b>📜 历史成绩</b>
+        ${S.exams.length===0?'<div class="empty">还没有考试记录</div>':
+          S.exams.slice().reverse().slice(0,10).map(e=>`
+            <div class="lvl-card">
+              <div>
+                <div style="font-weight:600">${levelName(e.level)} · ${e.rightCount}/${e.totalCount}</div>
+                <div class="stat">${new Date(e.date).toLocaleString()} · 用时 ${Math.round(e.durationSec/60)}分钟</div>
+              </div>
+              <div class="pct" style="color:${e.score>=60?'var(--ok)':'var(--warn)'}">${e.score}分</div>
+            </div>`).join('')}
+      </div>
+    `;
+  }
+  // 考试进行
+  const remain = E.endAt - Math.floor(Date.now()/1000);
+  const mm = String(Math.max(0,Math.floor(remain/60))).padStart(2,'0');
+  const ss = String(Math.max(0,remain%60)).padStart(2,'0');
+  const q = E.list[E.idx];
+  const typeLabel = {single:'单选题',judge:'判断题',multiple:'多选题'}[q.type];
+  const typeCls = {single:'',judge:'judge',multiple:'multi'}[q.type];
+  const curAns = E.answers[q.id] || '';
+  let optsHtml;
+  if(q.type==='judge'){
+    optsHtml = ['√','×'].map(k=>{
+      const cls = 'opt'+(curAns===k?' correct':'');
+      return `<div class="${cls}" data-eopt="${k}"><div class="k">${k}</div><div>${k==='√'?'正确':'错误'}</div></div>`;
+    }).join('');
+  } else {
+    optsHtml = q.options.map(o=>{
+      const checked = curAns.split(',').includes(o.k);
+      const cls = 'opt'+(checked?' correct':'');
+      return `<div class="${cls}" data-eopt="${o.k}"><div class="k">${o.k}</div><div>${o.t}</div></div>`;
+    }).join('');
+  }
+  // 答题卡
+  const sheet = E.list.map((qq,i)=>{
+    let cls='';
+    if(i===E.idx) cls='on';
+    else if(E.answers[qq.id]) cls='done';
+    return `<button data-sheet="${i}" class="${cls}">${i+1}</button>`;
+  }).join('');
+  return `
+    <div class="exam-head">
+      <div>第 ${E.idx+1}/${E.list.length} 题</div>
+      <div class="timer ${remain<300?'urgent':''}" id="timer">${mm}:${ss}</div>
+    </div>
+    <div class="card">
+      <div><span class="q-type ${typeCls}">${typeLabel}</span><span class="tag">${q.sec_code}</span></div>
+      <div class="q-stem">${q.stem}</div>
+      ${optsHtml}
+    </div>
+    <div class="card">
+      <b>答题卡</b>
+      <div class="sheet">${sheet}</div>
+      <button class="danger-btn" style="width:100%;margin-top:12px" id="btnSubmitExam">交卷</button>
+    </div>
+  `;
+}
+
+// ---------- 错藏 ----------
+function renderBox(){
+  return `
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <button class="sec-btn" id="tabWrong" style="flex:1;margin-right:6px">错题本 (${S.wrong.length})</button>
+        <button class="sec-btn" id="tabFav" style="flex:1">收藏夹 (${S.fav.length})</button>
+      </div>
+      <div id="boxList"></div>
+    </div>
+  `;
+}
+function showBoxList(kind){
+  const ids = kind==='wrong'? S.wrong : S.fav;
+  const box = document.getElementById('boxList');
+  if(ids.length===0){ box.innerHTML='<div class="empty">暂无内容</div>'; return; }
+  box.innerHTML = ids.map(id=>{
+    const q = QMAP[id];
+    if(!q) return '';
+    return `<div class="list-item" data-qid="${id}">
+      <div>${q.stem.slice(0,80)}${q.stem.length>80?'…':''}</div>
+      <div class="meta">${q.sec_code} ${levelName(q.level)} · 答案 ${q.answer}</div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.list-item').forEach(el=>{
+    el.onclick = ()=>{
+      P = {
+        list: ids.map(x=>QMAP[x]).filter(Boolean),
+        idx: ids.indexOf(el.dataset.qid),
+        answers: {},
+        mode: 'answer'
+      };
+      curTab='practice';
+      document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+      document.querySelector('[data-tab=practice]').classList.add('on');
+      render();
+    };
+  });
+}
+
+// ---------- 我的 ----------
+function renderMe(){
+  const totalDone = Object.values(S.progress).filter(p=>p.done).length;
+  const totalRight = Object.values(S.progress).filter(p=>p.done&&p.correct).length;
+  return `
+    <div class="card">
+      <div class="row">
+        <div>
+          <b>${S.name||'未登录'}</b>
+          <div class="muted">${cloudOK?'☁️ 云端已同步':'📴 本地模式（未联网或未建表）'} · 已做 ${totalDone} 题 · 正确率 ${totalDone?Math.round(totalRight/totalDone*100):0}%</div>
+        </div>
+        <button class="sec-btn" id="btnSwitchUser">${S.userId?'切换账号':'登录'}</button>
+      </div>
+    </div>
+    <div class="card">
+      <button class="sec-btn" id="btnExport" style="width:100%;margin-bottom:8px">导出学习数据（备份）</button>
+      <button class="sec-btn" id="btnImport" style="width:100%;margin-bottom:8px">导入学习数据</button>
+      <button class="danger-btn" id="btnReset" style="width:100%">重置本机学习数据</button>
+      <input type="file" id="importFile" accept=".json" style="display:none">
+    </div>
+    <div class="card muted" style="font-size:12px;line-height:1.8">
+      <b style="color:var(--txt)">关于</b><br>
+      题库：输气工技能鉴定（初/中/高/技师/高级技师 + 公共基础）<br>
+      题量：理论 ${ALL_Q.length} 题 · 实操项目 ${ALL_P.length} 个<br>
+      用昵称登录后，做题进度、错题、收藏、考试成绩自动云同步；换手机/电脑输同一昵称即可续上。<br>
+      未来工种：钳工、叉车等将在后续版本扩展。
+    </div>
+  `;
+}
+
+// ============== 事件绑定 ==============
+function bindPageEvents(){
+  if(curTab==='home'){
+    document.querySelectorAll('#levelGrid button').forEach(b=>{
+      b.onclick = ()=>{ S.level=b.dataset.lvl; saveState(); render(); };
+    });
+    document.querySelectorAll('.lvl-card[data-golevel]').forEach(el=>{
+      el.onclick = ()=>{ S.level=el.dataset.golevel; saveState(); render(); };
+    });
+    const btnCL = document.getElementById('btnChangeLevel');
+    if(btnCL) btnCL.onclick = ()=> document.getElementById('levelGrid').scrollIntoView({behavior:'smooth'});
+    const btnToday = document.getElementById('btnStartToday');
+    if(btnToday) btnToday.onclick = startTodayPractice;
+    const btnPrac = document.getElementById('btnPracList');
+    if(btnPrac) btnPrac.onclick = showPracticalList;
+  }
+  else if(curTab==='practice'){
+    if(!P){
+      document.getElementById('btnStartPractice').onclick = startPracticeFromConfig;
+    } else {
+      bindPracticeEvents();
+    }
+  }
+  else if(curTab==='exam'){
+    if(!E){
+      document.getElementById('btnStartExam').onclick = startExam;
+    } else {
+      bindExamEvents();
+    }
+  }
+  else if(curTab==='box'){
+    document.getElementById('tabWrong').onclick = ()=>showBoxList('wrong');
+    document.getElementById('tabFav').onclick = ()=>showBoxList('fav');
+    showBoxList(Box._kind||'wrong');
+  }
+  else if(curTab==='me'){
+    document.getElementById('btnSwitchUser').onclick = ()=>{ showLogin(); };
+    document.getElementById('btnExport').onclick = exportData;
+    document.getElementById('btnImport').onclick = ()=>document.getElementById('importFile').click();
+    document.getElementById('importFile').onchange = importData;
+    document.getElementById('btnReset').onclick = ()=>{
+      if(confirm('确定要清空所有做题记录、错题和成绩吗？此操作不可恢复。')){
+        localStorage.removeItem(LS_KEY); S = JSON.parse(JSON.stringify(DEFAULT_STATE));
+        toast('已重置'); render();
+      }
+    };
+  }
+}
+const Box = {_kind:'wrong'};
+
+// ---------- 刷题会话 ----------
+function startTodayPractice(){
+  const qs = questionsForLevel(S.level);
+  // 优先推错题，其次没做过的
+  const undone = qs.filter(q=>!S.progress[q.id] || !S.progress[q.id].done);
+  const pool = (S.wrong.length? qs.filter(q=>S.wrong.includes(q.id)):undone).concat(undone).filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i);
+  if(pool.length===0){ toast('该等级题目已全部做完'); return; }
+  shuffle(pool);
+  P = { list: pool.slice(0, S.settings.dailyGoal), idx:0, answers:{}, mode:'answer' };
+  curTab='practice';
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+  document.querySelector('[data-tab=practice]').classList.add('on');
+  render();
+}
+
+function startPracticeFromConfig(){
+  const sec = document.getElementById('pSec').value;
+  const type = document.getElementById('pType').value;
+  const order = document.getElementById('pOrder').value;
+  const mode = document.getElementById('pMode').value;
+  let qs = questionsForLevel(S.level);
+  if(sec) qs = qs.filter(q=>q.sec_code===sec);
+  if(type) qs = qs.filter(q=>q.type===type);
+  if(order==='wrong') qs = qs.filter(q=>S.wrong.includes(q.id));
+  if(order==='fav') qs = qs.filter(q=>S.fav.includes(q.id));
+  if(order==='rand'||order==='wrong'||order==='fav') shuffle(qs);
+  if(qs.length===0){ toast('没有符合条件的题目'); return; }
+  P = { list: qs, idx:0, answers:{}, mode };
+  render();
+}
+
+function bindPracticeEvents(){
+  const q = P.list[P.idx];
+  const answered = P.answers[q.id];
+
+  // 选项点击（答题模式下判分）
+  document.querySelectorAll('[data-opt]').forEach(el=>{
+    el.onclick = ()=>{
+      if(P.mode==='blind' || P.answers[q.id]) return;
+      const k = el.dataset.opt;
+      if(q.type==='single'){
+        P.answers[q.id] = k;
+        recordAnswer(q, k);
+      } else if(q.type==='multiple'){
+        // 多选：点击切换，需要"提交"才判分
+        const cur = P.answers[q.id]? P.answers[q.id].split(','):[];
+        const i = cur.indexOf(k);
+        if(i>=0) cur.splice(i,1); else cur.push(k);
+        P.answers[q.id] = cur.sort().join(',');
+        // 多选不自动判分，下一题时判
+      }
+      render();
+    };
+  });
+  // 判断题选项
+  document.querySelectorAll('.opt').forEach(el=>{
+    if(el.querySelector('.k') && ['√','×'].includes(el.querySelector('.k').textContent)){
+      el.style.cursor='pointer';
+      el.onclick = ()=>{
+        if(P.mode==='blind' || P.answers[q.id]) return;
+        const k = el.querySelector('.k').textContent;
+        P.answers[q.id] = k;
+        recordAnswer(q, k);
+        render();
+      };
+    }
+  });
+
+  document.getElementById('btnPrev').onclick = ()=>{
+    if(P.idx>0){ P.idx--; render(); }
+  };
+  document.getElementById('btnNext').onclick = ()=>{
+    // 多选未判分的，进入下一题前先判
+    if(q.type==='multiple' && P.mode==='answer' && P.answers[q.id] && !S.progress[q.id]){
+      recordAnswer(q, P.answers[q.id]);
+    }
+    if(P.idx < P.list.length-1){
+      P.idx++; render();
+    } else {
+      // 完成
+      P = null;
+      toast('本轮练习完成');
+      render();
+    }
+  };
+  const bf = document.getElementById('btnFav');
+  if(bf) bf.onclick = ()=>{
+    const i = S.fav.indexOf(q.id);
+    if(i>=0){ S.fav.splice(i,1); toast('已取消收藏'); }
+    else { S.fav.push(q.id); toast('已收藏'); }
+    saveState(); render();
+  };
+  document.getElementById('btnExitP').onclick = ()=>{ P=null; render(); };
+}
+
+function recordAnswer(q, userAns){
+  const correct = (userAns===q.answer);
+  S.progress[q.id] = { done:true, correct, ts: Date.now() };
+  if(!correct){
+    if(!S.wrong.includes(q.id)) S.wrong.push(q.id);
+  } else {
+    const wi = S.wrong.indexOf(q.id);
+    if(wi>=0) S.wrong.splice(wi,1); // 做对了从错题本移除
+  }
+  saveState();
+}
+
+// ---------- 考试会话 ----------
+function startExam(){
+  const count = parseInt(document.getElementById('eCount').value);
+  const mins = parseInt(document.getElementById('eMin').value);
+  let pool = questionsForLevel(S.level).slice();
+  shuffle(pool);
+  // 尽量按题型配比：单选50%，判断30%，多选20%
+  const singles = pool.filter(q=>q.type==='single');
+  const judges = pool.filter(q=>q.type==='judge');
+  const multis = pool.filter(q=>q.type==='multiple');
+  const nS = Math.round(count*0.5), nJ = Math.round(count*0.3), nM = Math.max(0, count-nS-nJ);
+  const list = [...singles.slice(0,nS), ...judges.slice(0,nJ), ...multis.slice(0,nM)];
+  // 池不够就从剩下的补
+  if(list.length<count){
+    const rest = pool.filter(q=>!list.includes(q));
+    list.push(...rest.slice(0, count-list.length));
+  }
+  shuffle(list);
+  E = {
+    list, idx:0, answers:{},
+    startAt: Math.floor(Date.now()/1000),
+    endAt: Math.floor(Date.now()/1000) + mins*60,
+    durationMin: mins
+  };
+  E._timer = setInterval(()=>{
+    if(!E){ clearInterval(E._timer); return; }
+    const t = document.getElementById('timer');
+    if(!t){ clearInterval(E._timer); return; }
+    const remain = E.endAt - Math.floor(Date.now()/1000);
+    t.textContent = String(Math.max(0,Math.floor(remain/60))).padStart(2,'0')+':'+String(Math.max(0,remain%60)).padStart(2,'0');
+    t.classList.toggle('urgent', remain<300);
+    if(remain<=0){ submitExam(); }
+  }, 1000);
+  render();
+}
+
+function bindExamEvents(){
+  const q = E.list[E.idx];
+  document.querySelectorAll('[data-eopt]').forEach(el=>{
+    el.onclick = ()=>{
+      const k = el.dataset.eopt;
+      if(q.type==='judge' || q.type==='single'){
+        E.answers[q.id] = k;
+      } else {
+        const cur = E.answers[q.id]? E.answers[q.id].split(','):[];
+        const i = cur.indexOf(k);
+        if(i>=0) cur.splice(i,1); else cur.push(k);
+        E.answers[q.id] = cur.sort().join(',');
+      }
+      render();
+    };
+  });
+  document.querySelectorAll('[data-sheet]').forEach(el=>{
+    el.onclick = ()=>{ E.idx = parseInt(el.dataset.sheet); render(); };
+  });
+  document.getElementById('btnSubmitExam').onclick = ()=>{
+    const unAnswered = E.list.length - Object.keys(E.answers).length;
+    openModal(`
+      <h3>确认交卷？</h3>
+      <div style="margin-bottom:14px;line-height:1.7">
+        已答 <b style="color:var(--ok)">${E.list.length-unAnswered}</b> 题，
+        未答 <b style="color:var(--warn)">${unAnswered}</b> 题（按错处理）。<br>
+        交卷后不可修改。
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="sec-btn" style="flex:1" onclick="closeModal()">再检查一下</button>
+        <button class="pri-btn" style="flex:1" id="btnConfirmSubmit">确认交卷</button>
+      </div>
+    `);
+    document.getElementById('btnConfirmSubmit').onclick = ()=>{ closeModal(); submitExam(); };
+  };
+}
+
+function submitExam(){
+  clearInterval(E._timer);
+  let right=0, total=E.list.length;
+  E.list.forEach(q=>{
+    const a = E.answers[q.id]||'';
+    if(a===q.answer) right++;
+    // 同时把答题结果写入进度
+    const correct = (a===q.answer);
+    S.progress[q.id] = { done:true, correct, ts:Date.now() };
+    if(!correct && !S.wrong.includes(q.id)) S.wrong.push(q.id);
+    if(correct){
+      const wi = S.wrong.indexOf(q.id);
+      if(wi>=0) S.wrong.splice(wi,1);
+    }
+  });
+  const score = Math.round(right/total*100);
+  const rec = {
+    date: new Date().toISOString(),
+    level: S.level,
+    score, totalCount: total, rightCount: right,
+    durationSec: Math.floor(Date.now()/1000) - E.startAt
+  };
+  S.exams.push(rec); saveState();
+  // 同步到云端考试成绩表
+  if(S.userId){
+    sbFetch('exam_records', 'POST', {
+      user_id: S.userId, level: rec.level, score: rec.score,
+      total_count: rec.totalCount, right_count: rec.rightCount, duration_sec: rec.durationSec
+    }).catch(e=>console.warn('exam save fail', e));
+  }
+  E = null;
+  openModal(`
+    <h3>考试完成</h3>
+    <div class="score-big">${score}分</div>
+    <div style="text-align:center;color:var(--mute);margin-bottom:14px">
+      ${levelName(S.level)} · 答对 ${right}/${total} 题
+    </div>
+    <button class="pri-btn" onclick="closeModal();curTab='exam';document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));document.querySelector('[data-tab=exam]').classList.add('on');render()">返回</button>
+  `);
+}
+
+// ---------- 实操 ----------
+function showPracticalList(){
+  const grouped = {};
+  ALL_P.forEach(p=>{ grouped[p.level]=grouped[p.level]||[]; grouped[p.level].push(p); });
+  let html = '<h3>实操项目卡</h3>';
+  ['junior','middle','senior'].forEach(l=>{
+    if(!grouped[l]) return;
+    html += `<div class="section-t">${levelName(l)}（${grouped[l].length}项）</div>`;
+    html += grouped[l].map(p=>`
+      <div class="list-item" data-pid="${p.id}" style="cursor:pointer">
+        <b>${p.sec_code} ${p.title}</b>
+        <div class="meta">${p.form||'现场操作'} · ${(p.time||'').slice(0,40)}</div>
+      </div>`).join('');
+  });
+  html += `<button class="sec-btn" style="width:100%;margin-top:12px" onclick="closeModal()">关闭</button>`;
+  openModal(html);
+  document.querySelectorAll('[data-pid]').forEach(el=>{
+    el.onclick = ()=>{
+      const p = ALL_P.find(x=>x.id===el.dataset.pid);
+      openModal(`
+        <h3>${p.sec_code} ${p.title}</h3>
+        <div class="muted" style="margin-bottom:10px">${levelName(p.level)} · ${p.form||''}</div>
+        <b>考核内容</b>
+        <div style="margin:8px 0 12px;white-space:pre-wrap">${p.content.join('\n')}</div>
+        ${p.time?`<b>考核时间</b><div style="margin:6px 0 12px">${p.time}</div>`:''}
+        <button class="sec-btn" style="width:100%" onclick="closeModal()">关闭</button>
+      `);
+    };
+  });
+}
+
+// ---------- 导入导出 ----------
+function exportData(){
+  const blob = new Blob([JSON.stringify(S, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '我考_学习数据_' + new Date().toISOString().slice(0,10) + '.json';
+  a.click();
+}
+function importData(ev){
+  const f = ev.target.files[0];
+  if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const data = JSON.parse(r.result);
+      S = Object.assign({}, DEFAULT_STATE, data);
+      saveState(); toast('导入成功'); render();
+    }catch(e){ toast('文件格式错误'); }
+  };
+  r.readAsText(f);
+}
+
+// ---------- 工具 ----------
+function shuffle(arr){
+  for(let i=arr.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [arr[i],arr[j]] = [arr[j],arr[i]];
+  }
+}
+
+// 启动
+render();
+// 如果已登录过（本地有userId），静默拉云端进度；否则弹登录框
+if(S.userId){
+  cloudPull(S.userId);
+} else {
+  setTimeout(showLogin, 300);
+}
+</script>
+</body>
+</html>
