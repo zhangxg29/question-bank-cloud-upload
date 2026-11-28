@@ -4,6 +4,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>我考 · 智能刷题系统</title>
+<!-- PWA：添加到手机桌面，像APP一样全屏打开 -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f6e6e">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="智能刷题">
+<script>
+// 注册 Service Worker，使安卓 Chrome 满足可安装 PWA 条件并支持离线打开外壳
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 离线file://或不支持时静默忽略 */ });
+  });
+}
+</script>
 <style>
 :root{
   --bg:#f4f6f8; --card:#fff; --line:#e5e8ec;
@@ -270,9 +286,9 @@ let isAdmin = false;
 
 function showLogin(){
   openModal(`
-    <h3>👤 登录</h3>
-    <div class="muted" style="margin-bottom:10px">输入你的名字（部门内唯一），做题进度自动云同步。</div>
-    <input id="loginName" placeholder="你的昵称" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px" value="${S.name||''}">
+    <h3>员工登录</h3>
+    <div class="muted" style="margin-bottom:10px">请输入员工姓名（部门内唯一），登录后方可答题，做题进度自动云同步。</div>
+    <input id="loginName" placeholder="请输入员工姓名" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px" value="${S.name||''}">
     <div id="pwdWrap" style="display:none;margin-bottom:12px">
       <input id="loginPwd" type="password" placeholder="管理员密码" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px">
     </div>
@@ -286,7 +302,7 @@ function showLogin(){
   };
   document.getElementById('btnDoLogin').onclick = async ()=>{
     const n = nameInput.value.trim();
-    if(!n){ toast('请输入昵称'); return; }
+    if(!n){ toast('请输入员工姓名'); return; }
     if(n===ADMIN_NAME){
       const p = document.getElementById('loginPwd').value.trim();
       if(p!==ADMIN_PWD){ toast('管理员密码错误'); return; }
@@ -376,8 +392,15 @@ function openModal(html){
 }
 function closeModal(){ document.getElementById('modalMask').classList.remove('show'); }
 document.getElementById('modalMask').addEventListener('click', e=>{
-  if(e.target.id==='modalMask') closeModal();
+  // 未登录时登录弹窗不可绕过
+  if(e.target.id==='modalMask' && S.userId) closeModal();
 });
+
+// 登录拦截：未登录一律先弹登录框
+function requireLogin(){
+  if(!S.userId){ showLogin(); return false; }
+  return true;
+}
 
 // ============== 题库访问层 ==============
 const JOB = BANK_DATA.jobs[0];
@@ -809,6 +832,7 @@ function bindPageEvents(){
       if(confirm('确定要清空所有做题记录、错题和成绩吗？此操作不可恢复。')){
         localStorage.removeItem(LS_KEY); S = JSON.parse(JSON.stringify(DEFAULT_STATE));
         toast('已重置'); render();
+        setTimeout(showLogin, 300);
       }
     };
   }
@@ -817,6 +841,7 @@ const Box = {_kind:'wrong'};
 
 // ---------- 刷题会话 ----------
 function startTodayPractice(){
+  if(!requireLogin()) return;
   const qs = questionsForLevel(S.level);
   // 优先推错题，其次没做过的
   const undone = qs.filter(q=>!S.progress[q.id] || !S.progress[q.id].done);
@@ -831,6 +856,7 @@ function startTodayPractice(){
 }
 
 function startPracticeFromConfig(){
+  if(!requireLogin()) return;
   const sec = document.getElementById('pSec').value;
   const type = document.getElementById('pType').value;
   const order = document.getElementById('pOrder').value;
@@ -924,6 +950,7 @@ function recordAnswer(q, userAns){
 
 // ---------- 考试会话 ----------
 function startExam(){
+  if(!requireLogin()) return;
   const count = parseInt(document.getElementById('eCount').value);
   const mins = parseInt(document.getElementById('eMin').value);
   let pool = questionsForLevel(S.level).slice();

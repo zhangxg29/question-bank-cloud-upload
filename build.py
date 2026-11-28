@@ -15,4 +15,10 @@ deploy_dir = os.path.join(base, 'deploy')
 os.makedirs(deploy_dir, exist_ok=True)
 open(os.path.join(deploy_dir, 'index.html'), 'w', encoding='utf-8').write(out)
 
+# 复制 PWA 清单与图标到发布目录
+import shutil
+pwa_dir = os.path.join(base, 'pwa')
+for name in os.listdir(pwa_dir):
+    shutil.copy2(os.path.join(pwa_dir, name), os.path.join(deploy_dir, name))
+
 print('构建完成: deploy/index.html, 大小 %.1f KB' % (os.path.getsize(os.path.join(deploy_dir, 'index.html')) / 1024))
