@@ -127,6 +127,47 @@ select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8p
 .netlify-badge, div[class*="netlify"], a[href*="netlify.com"][class*="badge"]{
   display:none !important; visibility:hidden !important; width:0 !important; height:0 !important;
 }
+
+/* ===== 组卷配置：数量/分值小输入框 ===== */
+.pg-row{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.pg-row .pg-lab{flex:0 0 64px;font-weight:600}
+.pg-row input[type=number]{width:64px;padding:8px;border:1px solid var(--line);border-radius:8px;text-align:center}
+.pg-row .pg-unit{font-size:12px;color:var(--mute)}
+.pg-total{padding:10px 12px;border-radius:8px;background:var(--pri-bg);color:var(--pri-d);font-weight:600;font-size:14px;text-align:center}
+.pg-total.bad{background:#fdecea;color:var(--warn)}
+
+/* ===== 试卷整页视图 ===== */
+#paperView{display:none;position:fixed;inset:0;z-index:70;background:#eef1f4;overflow-y:auto}
+#paperView.show{display:block}
+.paper-toolbar{position:sticky;top:0;z-index:5;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:10px;background:#fff;border-bottom:1px solid #ddd}
+.paper-toolbar button{padding:8px 14px;border-radius:8px;font-weight:600;font-size:13px}
+.paper-warn{max-width:820px;margin:10px auto 0;padding:10px 14px;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;color:#8a6d00;font-size:12px}
+.paper-sheet{max-width:820px;margin:16px auto 24px;background:#fff;padding:44px 52px;box-shadow:0 2px 14px rgba(0,0,0,.12);min-height:calc(100vh - 120px);color:#000;font-family:"SimSun","Songti SC","Noto Serif CJK SC",serif;font-size:15px;line-height:1.9}
+.paper-top{display:flex;justify-content:space-between;font-size:12px;color:#333}
+.paper-title{text-align:center;font-size:23px;font-weight:700;margin:14px 0 18px;font-family:"SimHei","Heiti SC","Microsoft YaHei",sans-serif}
+.paper-name{display:flex;justify-content:space-between;margin-bottom:12px;font-size:15px}
+.psec-h{font-weight:700;font-family:"SimHei","Heiti SC","Microsoft YaHei",sans-serif;margin:18px 0 8px;font-size:16px}
+.pq{margin:7px 0 2px}
+.pq .pstem{text-indent:2em}
+.popts{padding-left:2em;display:flex;flex-wrap:wrap;gap:2px 22px}
+.po{display:flex;gap:4px;max-width:100%}
+.paper-note{font-size:12px;color:#555;margin:6px 0 0;text-indent:2em}
+.pfooter{text-align:center;font-size:12px;color:#555;margin-top:24px}
+/* 答案页 */
+.answer-key{page-break-before:always;break-before:page;margin-top:24px}
+.ans-title{text-align:center;font-size:20px;font-weight:700;font-family:"SimHei","Heiti SC",sans-serif;margin-bottom:14px}
+.ans-sub{font-family:"SimHei","Heiti SC",sans-serif;font-weight:700;margin:12px 0 6px}
+.ans-grid{columns:5;column-gap:12px}
+.ans-grid .ai{list-style:none;break-inside:avoid}
+
+@media print{
+  #app,#toast,.modal-mask{display:none !important}
+  #paperView{display:block !important;position:static;background:#fff;overflow:visible}
+  .paper-toolbar,.paper-warn{display:none !important}
+  .paper-sheet{box-shadow:none;margin:0;max-width:none;padding:0;min-height:0}
+  .answer-key{page-break-before:always;break-before:page}
+}
+@page{margin:16mm 14mm}
 </style>
 </head>
 <body>
@@ -146,6 +187,7 @@ select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8p
 </div>
 <div class="modal-mask" id="modalMask"><div class="modal" id="modalBody"></div></div>
 <div id="toast"></div>
+<div id="paperView"></div>
 
 <script>
 /*__BANK_DATA__*/
@@ -353,6 +395,14 @@ async function showAdminPanel(){
         </div>
         <div class="muted" style="margin-top:6px">共 ${list.length} 人注册 · ${exams.length} 次考试记录</div>
       </div>`;
+    html += `
+      <div class="card">
+        <div class="row">
+          <div><b>📝 试卷组卷器</b>
+          <div class="muted" style="margin-top:2px">按考试类型、季度、等级难度自动从题库抽题，答案单独附后，可打印/另存PDF</div></div>
+        </div>
+        <button class="pri-btn" style="margin-top:10px" id="btnPaperGen">进入组卷</button>
+      </div>`;
     if(list.length===0){
       html += '<div class="card"><div class="empty">还没有用户注册</div></div>';
     } else {
@@ -377,6 +427,7 @@ async function showAdminPanel(){
     }
     main.innerHTML = html;
     document.getElementById('btnExitAdmin').onclick = ()=>{ isAdmin=false; render(); };
+    document.getElementById('btnPaperGen').onclick = ()=>openPaperGenerator();
   } catch(e){
     main.innerHTML = '<div class="card"><div class="empty">加载失败：'+e.message+'</div></div>';
   }
@@ -1122,6 +1173,221 @@ function shuffle(arr){
     const j = Math.floor(Math.random()*(i+1));
     [arr[i],arr[j]] = [arr[j],arr[i]];
   }
+}
+
+// ================= 管理员试卷组卷器 =================
+const CN_NUM = ['一','二','三','四','五','六'];
+const PAPER_PRESETS = {
+  quarterly: { parts:{ single:{n:30,pts:2}, judge:{n:20,pts:1}, multiple:{n:10,pts:2} } },
+  onboard:   { parts:{ single:{n:50,pts:1}, judge:{n:20,pts:1}, multiple:{n:10,pts:3} } }
+};
+const PG_TYPE_META = {
+  single:  { cn:'单项选择题', hint:'每题只有一个正确答案' },
+  multiple:{ cn:'多项选择题', hint:'每题有两个或两个以上正确答案，多选、少选、错选均不得分' },
+  judge:   { cn:'判断题', hint:'正确打“√”，错误打“×”' }
+};
+const PG_ORDER = ['single','multiple','judge'];
+let CUR_PAPER = null;
+
+function openPaperGenerator(){
+  const main = document.getElementById('main');
+  const lvlOpts = ['junior','middle','senior','technician','senior_tech']
+    .map(l=>`<option value="${l}">${levelName(l)}（题库${questionsForLevel(l).length}题）</option>`).join('');
+  main.innerHTML = `
+    <div class="card">
+      <b>📝 试卷组卷器</b>
+      <div class="muted" style="margin-top:6px">自动从题库随机抽题并按试卷排版，参考答案单独成页，方便班组长出题测试。</div>
+    </div>
+    <div class="card">
+      <div style="margin-bottom:12px">
+        <label class="muted">考试类型</label>
+        <select id="pgType">
+          <option value="onboard">上岗考试试卷</option>
+          <option value="quarterly">季度安全专项技能测试</option>
+        </select>
+      </div>
+      <div style="margin-bottom:12px" id="pgQuarterWrap">
+        <label class="muted">第几季度</label>
+        <select id="pgQuarter">${[1,2,3,4].map(q=>`<option value="${q}">第${CN_NUM[q-1]}季度</option>`).join('')}</select>
+      </div>
+      <div style="margin-bottom:12px">
+        <label class="muted">适用等级（决定抽题范围，含公共基础）</label>
+        <select id="pgLevel">${lvlOpts}</select>
+      </div>
+      <div>
+        <label class="muted">题目难度（题库按1-5级标注，1最易、5最难）</label>
+        <select id="pgDiff">
+          <option value="">不限（难度混合）</option>
+          <option value="1,2">易（1-2级）</option>
+          <option value="3">中（3级）</option>
+          <option value="4,5">难（4-5级）</option>
+        </select>
+      </div>
+    </div>
+    <div class="card">
+      <div style="margin-bottom:12px">
+        <label class="muted">单位名称（试卷抬头）</label>
+        <input id="pgCompany" value="中海油渤中（滨州）能源有限公司" style="width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px">
+      </div>
+      <div>
+        <label class="muted">站场名称（用于试卷标题）</label>
+        <input id="pgStation" value="北海首站" style="width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px">
+      </div>
+    </div>
+    <div class="card">
+      <b>组卷数量与分值</b>
+      <div class="muted" style="margin:4px 0 10px">可直接修改，下方实时合计总分</div>
+      ${PG_ORDER.map(t=>{
+        const p = PAPER_PRESETS.onboard.parts[t];
+        return `<div class="pg-row">
+          <span class="pg-lab">${PG_TYPE_META[t].cn}</span>
+          <input type="number" min="0" id="pgN_${t}" value="${p.n}"><span class="pg-unit">题 ×</span>
+          <input type="number" min="0" id="pgP_${t}" value="${p.pts}"><span class="pg-unit">分</span>
+        </div>`;
+      }).join('')}
+      <div class="pg-total" id="pgTotal"></div>
+    </div>
+    <button class="pri-btn" id="pgGenerate">生成试卷</button>
+  `;
+  document.getElementById('pgType').onchange = applyPgPreset;
+  document.querySelectorAll('.pg-row input').forEach(el=>el.addEventListener('input',updatePgTotal));
+  document.getElementById('pgGenerate').onclick = generatePaper;
+  applyPgPreset();
+}
+
+function applyPgPreset(){
+  const ptype = document.getElementById('pgType').value;
+  const preset = PAPER_PRESETS[ptype].parts;
+  Object.keys(preset).forEach(t=>{
+    document.getElementById('pgN_'+t).value = preset[t].n;
+    document.getElementById('pgP_'+t).value = preset[t].pts;
+  });
+  document.getElementById('pgQuarterWrap').style.display = (ptype==='quarterly')?'block':'none';
+  updatePgTotal();
+}
+
+function updatePgTotal(){
+  let qn=0, sc=0;
+  PG_ORDER.forEach(t=>{
+    const n = parseInt(document.getElementById('pgN_'+t).value)||0;
+    const p = parseFloat(document.getElementById('pgP_'+t).value)||0;
+    qn += n; sc += n*p;
+  });
+  const el = document.getElementById('pgTotal');
+  el.textContent = `合计 ${qn} 题 / 满分 ${sc} 分`;
+  el.classList.toggle('bad', sc!==100);
+}
+
+// 按等级、难度、题型抽题
+function pickQuestions(level, diff, type, n){
+  let base = questionsForLevel(level).filter(q=>q.type===type);
+  if(type!=='judge') base = base.filter(q=>q.options && q.options.length>=2 && !q.no_options);
+  const diffs = diff ? diff.split(',').map(String) : null;
+  let cand = diffs ? base.filter(q=>diffs.includes(String(q.difficulty))) : base.slice();
+  shuffle(cand);
+  let picked = cand.slice(0,n);
+  let relaxed = 0;
+  if(picked.length<n && diff){
+    const extra = base.filter(q=>!picked.includes(q));
+    shuffle(extra);
+    const add = extra.slice(0, n-picked.length);
+    relaxed = add.length;
+    picked = picked.concat(add);
+  }
+  return { picked, available:base.length, relaxed };
+}
+
+function generatePaper(){
+  const ptype = document.getElementById('pgType').value;
+  const level = document.getElementById('pgLevel').value;
+  const diff = document.getElementById('pgDiff').value;
+  const quarter = parseInt(document.getElementById('pgQuarter').value);
+  const company = document.getElementById('pgCompany').value.trim();
+  const station = document.getElementById('pgStation').value.trim();
+  const warnings = [];
+  const sections = [];
+  PG_ORDER.forEach(t=>{
+    const n = parseInt(document.getElementById('pgN_'+t).value)||0;
+    const pts = parseFloat(document.getElementById('pgP_'+t).value)||0;
+    if(n<=0) return;
+    const r = pickQuestions(level, diff, t, n);
+    if(r.relaxed>0) warnings.push(`${PG_TYPE_META[t].cn}有 ${r.relaxed} 题因所选难度题量不足，已自动放宽难度补充`);
+    if(r.picked.length<n) warnings.push(`${PG_TYPE_META[t].cn}需要 ${n} 题，当前等级可选仅 ${r.available} 题，实际出 ${r.picked.length} 题`);
+    sections.push({ type:t, list:r.picked, pts });
+  });
+  if(!sections.length){ toast('请至少为一种题型设置数量'); return; }
+  CUR_PAPER = { ptype, level, diff, quarter, company, station, sections, warnings };
+  renderPaperView(CUR_PAPER);
+}
+
+function paperBlank(stem){
+  // 题干任意位置已含空括号（作答位）则不再重复追加
+  return /[（(][\s　]*[）)]/.test(stem) ? '' : '（　　）';
+}
+function renderPaperQuestion(q, num, type){
+  const blank = paperBlank(q.stem);
+  if(type==='judge'){
+    return `<div class="pq"><span>${num}. </span><span class="pstem" style="display:inline">${q.stem}${blank}</span></div>`;
+  }
+  const opts = q.options.map(o=>`<span class="po"><b>${o.k}.</b><span>${o.t}</span></span>`).join('');
+  return `<div class="pq"><span>${num}. </span><span class="pstem" style="display:inline">${q.stem}${blank}</span></div>
+    <div class="popts">${opts}</div>`;
+}
+
+function renderPaperView(d){
+  const pv = document.getElementById('paperView');
+  const title = (d.ptype==='quarterly')
+    ? `${d.station}第${CN_NUM[d.quarter-1]}季度安全专项技能测试`
+    : `${d.station}上岗考试试卷`;
+  const topRight = (d.ptype==='quarterly') ? '分输站安全专项技能测试' : '上岗考试试卷';
+  let totalQ=0, totalS=0;
+  const secHtml = d.sections.map((s,idx)=>{
+    const meta = PG_TYPE_META[s.type];
+    const n = s.list.length, sub = n*s.pts;
+    totalQ += n; totalS += sub;
+    const head = `${CN_NUM[idx]}、${meta.cn}（每题 ${s.pts} 分，共 ${sub} 分；${meta.hint}）`;
+    const qs = s.list.map((q,i)=>renderPaperQuestion(q,i+1,s.type)).join('');
+    return `<div class="psec-h">${head}</div>${qs}`;
+  }).join('');
+  const ansHtml = d.sections.map((s,idx)=>{
+    const meta = PG_TYPE_META[s.type];
+    const items = s.list.map((q,i)=>{
+      const a = (s.type==='judge') ? (q.answer==='√'?'√':'×') : q.answer.split(',').join('');
+      return `<li class="ai">${i+1}. ${a}</li>`;
+    }).join('');
+    return `<div class="ans-sub">${CN_NUM[idx]}、${meta.cn}（共 ${s.list.length} 题）</div><ul class="ans-grid">${items}</ul>`;
+  }).join('');
+  const warnHtml = d.warnings.length ? `<div class="paper-warn">⚠️ ${d.warnings.join('<br>⚠️ ')}</div>` : '';
+  pv.innerHTML = `
+    <div class="paper-toolbar">
+      <button class="sec-btn" onclick="closePaperView()">✏️ 返回修改</button>
+      <button class="sec-btn" onclick="regeneratePaper()">🔄 重新随机</button>
+      <button class="pri-btn" style="width:auto;padding:8px 18px" onclick="window.print()">🖨 打印 / 另存PDF</button>
+    </div>
+    ${warnHtml}
+    <div class="paper-sheet">
+      <div class="paper-top"><span>${d.company}</span><span>${topRight}</span></div>
+      <div class="paper-title">${title}</div>
+      <div class="paper-name"><span>姓名：________________</span><span>成绩：________</span></div>
+      ${secHtml}
+      <div class="pfooter">本试卷共 ${totalQ} 题，满分 ${totalS} 分</div>
+      <div class="answer-key">
+        <div class="ans-title">参考答案</div>
+        ${ansHtml}
+      </div>
+    </div>`;
+  pv.classList.add('show');
+  pv.scrollTop = 0;
+}
+
+function regeneratePaper(){
+  if(CUR_PAPER) generatePaper();
+}
+
+function closePaperView(){
+  const pv = document.getElementById('paperView');
+  pv.classList.remove('show');
+  pv.innerHTML = '';
 }
 
 // 启动
