@@ -162,11 +162,12 @@ select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8p
 
 /* ===== A3 标准考试试卷（两栏 + 密封线） ===== */
 .a3sheet{
+  position:relative;
   width:420mm;max-width:none;margin:14px auto;background:#fff;color:#000;
   font-family:"SimSun","Songti SC","Noto Serif CJK SC",serif;font-size:12.5px;line-height:1.75;
   box-shadow:0 2px 14px rgba(0,0,0,.14)
 }
-.a3body{padding:14mm 14mm 12mm 36mm;column-count:2;column-gap:11mm;column-rule:0.5pt solid #c9c9c9}
+.a3body{padding:14mm 14mm 12mm 38mm;column-count:2;column-gap:11mm;column-rule:0.5pt solid #c9c9c9}
 .a3head{break-inside:avoid;margin-bottom:8px}
 .a3company{text-align:center;font-size:21px;font-weight:700;font-family:"SimHei","Heiti SC",sans-serif}
 .a3title{text-align:center;font-size:18px;font-weight:700;margin:6px 0;font-family:"SimHei","Heiti SC",sans-serif}
@@ -180,25 +181,33 @@ select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8p
 .a3q .a3stem{text-indent:2em}
 .a3opts{padding-left:2em;display:flex;flex-wrap:wrap;gap:1px 18px}
 .a3opts .a3o{display:flex;gap:3px}
-/* 密封线（固定，打印时每页重复；文字整体旋转90度） */
-.a3seal{position:fixed;left:7mm;top:16mm;bottom:16mm;width:25mm;border-left:1pt solid #000;z-index:6}
-.seal-dash{position:absolute;top:0;bottom:0;right:0;width:7mm;border-right:1pt dashed #000}
-.seal-rotwrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
-.seal-rot{transform:rotate(-90deg);white-space:nowrap;display:flex;align-items:center;gap:14mm;width:235mm;justify-content:flex-start}
+/* 密封线（屏幕相对试卷定位；打印时改 fixed 每页重复，文字整体旋转90度） */
+.a3seal{position:absolute;left:6mm;top:14mm;bottom:12mm;width:26mm;border-left:1pt solid #000;z-index:6}
+.seal-dash{position:absolute;top:0;bottom:0;right:0;width:6mm;border-right:1pt dashed #000}
+.seal-rotwrap{position:absolute;inset:0;display:flex;align-items:flex-start;justify-content:center}
+.seal-rot{transform:rotate(-90deg);white-space:nowrap;display:flex;align-items:center;gap:14mm;width:235mm;justify-content:flex-start;margin-top:112mm}
 .seal-rot .fld{display:flex;align-items:center;gap:3mm}
 .seal-rot .fld b{font-weight:400}
 .seal-rot .ul{display:inline-block;border-bottom:1pt solid #000;width:34mm;height:5mm}
 .seal-rot .seal-txt{font-weight:600;letter-spacing:4px;margin-left:6mm}
-/* 填空/简答占位 */
+/* 填空/简答 */
+.inline-blank{display:inline-block;border-bottom:1pt solid #000;min-width:30mm;height:13px;vertical-align:bottom;margin:0 3px}
+.a3blank{margin:5px 0 2px;break-inside:avoid}
+.a3blank .a3stem{text-indent:2em}
 .blank-lines{margin:6px 0}
 .blank-lines .bl{border-bottom:1pt solid #000;height:26px;margin:0 4px}
 .short-box{margin:8px 0;break-inside:avoid}
 .short-box .sb-no{font-weight:600}
+.short-box .sb-stem{font-weight:600}
 .short-box .sb-lines{margin-top:4px}
 .short-box .sb-lines .bl{border-bottom:1pt solid #000;height:24px;margin:0 4px}
 .a3 .answer-key{column-count:1}
 .a3-ans{columns:5;column-gap:12px}
 .a3-ans .ai{list-style:none;break-inside:avoid}
+.a3-ans-blank{columns:2;column-gap:16px}
+.a3-ans-blank .ai{list-style:none;break-inside:avoid;margin:2px 0}
+.a3-ans-short .ai{list-style:none;break-inside:avoid;margin:6px 0}
+.a3-ans-short .ai .an{white-space:pre-line;display:block;margin-top:2px}
 .a3-ans-sub{font-family:"SimHei","Heiti SC",sans-serif;font-weight:700;margin:12px 0 6px}
 .screen-only{background:#fff8e1;border:1px dashed #ffe082;color:#8a6d00;padding:6px 10px;border-radius:6px;font-size:12px;margin:6px 0}
 
@@ -210,7 +219,10 @@ select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8p
   .answer-key{page-break-before:always;break-before:page}
   .a3sheet{box-shadow:none;margin:0;width:auto;min-height:0}
   .a3body{padding:0;column-count:2;column-gap:11mm}
-  .a3seal{position:fixed}
+  .a3seal{position:fixed;left:7mm;top:16mm;bottom:16mm;width:25mm}
+  .seal-dash{width:7mm}
+  .seal-rotwrap{align-items:center;justify-content:center}
+  .seal-rot{margin-top:0}
   .a3 .answer-key{column-count:1}
 }
 </style>
@@ -1220,6 +1232,9 @@ function shuffle(arr){
     [arr[i],arr[j]] = [arr[j],arr[i]];
   }
 }
+function esc(s){
+  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
 
 // ================= 管理员试卷组卷器 =================
 const CN_NUM = ['一','二','三','四','五','六'];
@@ -1284,9 +1299,9 @@ function openPaperGenerator(){
       <b>📐 A3 标准试卷版式（固定四大题）</b>
       <div class="muted" style="margin:6px 0;line-height:1.8">
         一、选择题 30题 ×1 = 30分（题库自动抽取）<br>
-        二、填空题 20空 ×1.5 = 30分（题库待补充，先留答题位）<br>
+        二、填空题 20空 ×1.5 = 30分（题库自动抽取，内联答题线）<br>
         三、判断题 15题 ×1 = 15分（题库自动抽取）<br>
-        四、问答题 5题 ×5 = 25分（题库待补充，先留答题位）
+        四、问答题 5题 ×5 = 25分（题库自动抽取，附手写答题线）
       </div>
       <div class="muted">A3横版两栏、左侧密封线，打印时自动按标准试卷分页。</div>
     </div>
@@ -1382,7 +1397,7 @@ function generatePaper(){
   renderPaperView(CUR_PAPER);
 }
 
-// 上岗 A3 标准试卷：固定四大题，选择/判断抽题，填空/问答占位
+// 上岗 A3 标准试卷：固定四大题，选择/判断抽题，填空/问答从新题库抽题
 function generateOnboardPaper(base){
   const warnings = [];
   const rSingle = pickQuestions(base.level, base.diff, 'single', 30);
@@ -1391,7 +1406,36 @@ function generateOnboardPaper(base){
   if(rSingle.picked.length<30) warnings.push(`选择题需要30题，当前等级可选仅 ${rSingle.available} 题，实际出 ${rSingle.picked.length} 题`);
   if(rJudge.relaxed>0) warnings.push(`判断题有 ${rJudge.relaxed} 题因所选难度题量不足，已放宽难度补充`);
   if(rJudge.picked.length<15) warnings.push(`判断题需要15题，当前等级可选仅 ${rJudge.available} 题，实际出 ${rJudge.picked.length} 题`);
-  CUR_PAPER = Object.assign({}, base, { singles:rSingle.picked, judges:rJudge.picked, warnings });
+
+  // 填空题：优先单空格题，凑足20个空格
+  const singleBlankPool = (JOB.blanks||[]).filter(x=>x.n===1);
+  shuffle(singleBlankPool);
+  let pickedBlanks = singleBlankPool.slice(0,20);
+  if(pickedBlanks.length<20){
+    const rest = (JOB.blanks||[]).filter(x=>x.n>1 && !pickedBlanks.includes(x));
+    shuffle(rest);
+    for(const x of rest){
+      if(pickedBlanks.length>=20) break;
+      pickedBlanks.push(x);
+    }
+  }
+  if(pickedBlanks.length<20) warnings.push(`填空题需要20空，当前题库仅能提供 ${pickedBlanks.length} 空`);
+
+  // 问答题：优先简答题，抽5道
+  const shortPool = (JOB.shorts||[]).filter(x=>x.source==='简答' && x.answer && x.answer.length>=15);
+  shuffle(shortPool);
+  let pickedShorts = shortPool.slice(0,5);
+  if(pickedShorts.length<5){
+    const more = (JOB.shorts||[]).filter(x=>x.source==='问答' && x.answer && x.answer.length>=15 && !pickedShorts.includes(x));
+    shuffle(more);
+    pickedShorts = pickedShorts.concat(more.slice(0,5-pickedShorts.length));
+  }
+  if(pickedShorts.length<5) warnings.push(`问答题需要5题，当前题库仅能提供 ${pickedShorts.length} 题`);
+
+  CUR_PAPER = Object.assign({}, base, {
+    singles:rSingle.picked, judges:rJudge.picked,
+    blanks:pickedBlanks, shorts:pickedShorts, warnings
+  });
   renderOnboardPaper(CUR_PAPER);
 }
 
@@ -1467,6 +1511,20 @@ function a3Judge(q,num){
   const blank = paperBlank(q.stem);
   return `<div class="a3q"><span>${num}.</span><span class="a3stem" style="display:inline">${q.stem}${blank}</span></div>`;
 }
+// 填空题：按 parts 渲染，空格处画内联答题线
+function a3Blank(item,num){
+  const inner = item.parts.map(p=> p.k==='b'
+    ? '<span class="inline-blank"></span>'
+    : esc(p.v)).join('');
+  return `<div class="a3blank"><span>${num}.</span><span class="a3stem" style="display:inline">${inner}</span></div>`;
+}
+// 问答题：题干 + 手写答题线
+function a3Short(q,num){
+  return `<div class="short-box">
+    <div><span class="sb-no">${num}.</span> <span class="sb-stem">${esc(q.stem)}</span></div>
+    <div class="sb-lines">${Array.from({length:4},()=>'<div class="bl"></div>').join('')}</div>
+  </div>`;
+}
 
 function renderOnboardPaper(d){
   const pv = document.getElementById('paperView');
@@ -1500,15 +1558,17 @@ function renderOnboardPaper(d){
       </table>
     </div>`;
   const choiceQs = d.singles.map((q,i)=>a3Choice(q,i+1)).join('');
-  const blankLines = Array.from({length:12},()=>'<div class="bl"></div>').join('');
+  const blankQs = (d.blanks||[]).map((x,i)=>a3Blank(x,i+1)).join('');
+  const nBlank = (d.blanks||[]).reduce((s,x)=>s+x.n,0);
   const judgeQs = d.judges.map((q,i)=>a3Judge(q,i+1)).join('');
-  const shortBoxes = Array.from({length:5},(_,i)=>`
-    <div class="short-box">
-      <div class="sb-no">${i+1}.</div>
-      <div class="sb-lines">${Array.from({length:4},()=>'<div class="bl"></div>').join('')}</div>
-    </div>`).join('');
+  const shortQs = (d.shorts||[]).map((q,i)=>a3Short(q,i+1)).join('');
   const choiceAns = d.singles.map((q,i)=>`<li class="ai">${i+1}. ${q.answer.split(',').join('')}</li>`).join('');
   const judgeAns = d.judges.map((q,i)=>`<li class="ai">${i+1}. ${q.answer==='√'?'√':'×'}</li>`).join('');
+  const blankAns = (d.blanks||[]).map((x,i)=>{
+    const a = x.blanks.join('；');
+    return `<li class="ai">${i+1}. ${esc(a)}</li>`;
+  }).join('');
+  const shortAns = (d.shorts||[]).map((q,i)=>`<li class="ai">${i+1}. ${esc(q.stem)}<span class="an">${esc(q.answer)}</span></li>`).join('');
   const warnHtml = d.warnings.length ? `<div class="paper-warn">⚠️ ${d.warnings.join('<br>⚠️ ')}</div>` : '';
   pv.innerHTML = `
     <div class="paper-toolbar">
@@ -1523,23 +1583,23 @@ function renderOnboardPaper(d){
         ${head}
         <div class="a3sec-h">一、选择题（每题1分，共30分）</div>
         ${choiceQs}
-        <div class="a3sec-h">二、填空题（每空格1.5分，共30分）</div>
-        <div class="screen-only">填空题库待补充，当前为手写答题位；后续录入题目后自动替换。</div>
-        <div class="blank-lines">${blankLines}</div>
+        <div class="a3sec-h">二、填空题（每空格1.5分，共${nBlank*1.5}分）</div>
+        ${blankQs}
         <div class="a3sec-h">三、判断题（对的画√；错的画×；每题1分，共15分）</div>
         ${judgeQs}
         <div class="a3sec-h">四、问答题（共25分）</div>
-        <div class="screen-only">问答题库待补充，当前为手写答题位；后续录入题目后自动替换。</div>
-        ${shortBoxes}
+        ${shortQs}
       </div>
       <div class="answer-key">
         <div class="ans-title">参考答案</div>
         <div class="a3-ans-sub">一、选择题（共${d.singles.length}题）</div>
         <ul class="a3-ans">${choiceAns}</ul>
+        <div class="a3-ans-sub">二、填空题（共${nBlank}空）</div>
+        <ul class="a3-ans-blank">${blankAns}</ul>
         <div class="a3-ans-sub">三、判断题（共${d.judges.length}题）</div>
         <ul class="a3-ans">${judgeAns}</ul>
-        <div class="a3-ans-sub">二、填空题 / 四、问答题</div>
-        <div class="muted">题库补充后在此提供参考答案。</div>
+        <div class="a3-ans-sub">四、问答题（共${(d.shorts||[]).length}题）</div>
+        <ul class="a3-ans-short">${shortAns}</ul>
       </div>
     </div>`;
   pv.classList.add('show');

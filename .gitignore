@@ -4,3 +4,8 @@
 !pwa/*.png
 !deploy/*.png
 题库原始/
+# Word 提取中间产物与临时调试脚本
+_dump/
+_*.py
+_*.txt
+*.bak.js
