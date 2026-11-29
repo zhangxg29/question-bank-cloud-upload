@@ -4,7 +4,8 @@ import os
 base = os.path.dirname(os.path.abspath(__file__))
 tpl = open(os.path.join(base, 'app-template.html'), encoding='utf-8').read()
 bank = open(os.path.join(base, 'bank-data.js'), encoding='utf-8').read()
-out = tpl.replace('/*__BANK_DATA__*/', bank)
+jszip = open(os.path.join(base, 'vendor', 'jszip.min.js'), encoding='utf-8').read()
+out = tpl.replace('/*__JSZIP__*/', jszip).replace('/*__BANK_DATA__*/', bank)
 
 # 单文件离线版
 standalone = os.path.join(base, '我考-智能刷题系统.html')

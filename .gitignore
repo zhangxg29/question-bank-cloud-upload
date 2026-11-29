@@ -8,4 +8,9 @@
 _dump/
 _*.py
 _*.txt
+_*.js
+_testdocx/
+parse_new.py
+rebuild.py
+refine.py
 *.bak.js

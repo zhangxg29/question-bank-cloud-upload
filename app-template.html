@@ -248,6 +248,9 @@ select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8p
 <div id="paperView"></div>
 
 <script>
+/*__JSZIP__*/
+</script>
+<script>
 /*__BANK_DATA__*/
 // ============== Supabase 云端配置（直接调REST API，不依赖SDK） ==============
 const SUPABASE_URL = 'https://nhzlueflodhoqdrdpjub.supabase.co';
@@ -461,6 +464,14 @@ async function showAdminPanel(){
         </div>
         <button class="pri-btn" style="margin-top:10px" id="btnPaperGen">进入组卷</button>
       </div>`;
+    html += `
+      <div class="card">
+        <div class="row">
+          <div><b>📤 上传题库</b>
+          <div class="muted" style="margin-top:2px">上传 Word（.docx）自动扫描题目并归类，入库后全部门可刷</div></div>
+        </div>
+        <button class="pri-btn" style="margin-top:10px" id="btnUpload">上传 Word 题库</button>
+      </div>`;
     if(list.length===0){
       html += '<div class="card"><div class="empty">还没有用户注册</div></div>';
     } else {
@@ -486,6 +497,7 @@ async function showAdminPanel(){
     main.innerHTML = html;
     document.getElementById('btnExitAdmin').onclick = ()=>{ isAdmin=false; render(); };
     document.getElementById('btnPaperGen').onclick = ()=>openPaperGenerator();
+    document.getElementById('btnUpload').onclick = ()=>openUploadPanel();
   } catch(e){
     main.innerHTML = '<div class="card"><div class="empty">加载失败：'+e.message+'</div></div>';
   }
@@ -1616,7 +1628,382 @@ function closePaperView(){
   pv.innerHTML = '';
 }
 
+// ================= 管理员：Word 题库上传与自动归类 =================
+// ---- XML 实体解码（&amp; 最后处理，避免二次解码） ----
+function decodeXml(s){
+  return s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+    .replace(/&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(+n))
+    .replace(/&#x([0-9a-fA-F]+);/g,(_,n)=>String.fromCodePoint(parseInt(n,16)))
+    .replace(/&amp;/g,'&');
+}
+// ---- .docx 解析：段落 -> runs[{u下划线,t文本}] ----
+async function parseDocx(buf){
+  const zip = await JSZip.loadAsync(buf);
+  const f = zip.file('word/document.xml');
+  if(!f) throw new Error('未找到 word/document.xml，可能不是标准 .docx');
+  const xml = await f.async('string');
+  const paras=[];
+  const pRe=/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g; let pm;
+  while((pm=pRe.exec(xml))){
+    const runs=[];
+    const rRe=/<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g; let rm;
+    while((rm=rRe.exec(pm[1]))){
+      const body=rm[1];
+      let u=false;
+      const um=/<w:u\b([^>]*?)\/>/.exec(body);
+      if(um){ u = !/w:val\s*=\s*"none"/.test(um[1]); }
+      let t='';
+      const tRe=/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g; let tm;
+      while((tm=tRe.exec(body))) t += decodeXml(tm[1]);
+      if(/<w:tab\b/.test(body)) t+='\t';
+      if(/<w:br\b/.test(body)) t+=' ';
+      if(t) runs.push({u,t});
+    }
+    paras.push(runs);
+  }
+  return paras;
+}
+function paraText(runs){ return runs.map(r=>r.t).join(''); }
+function paraParts(runs){
+  const parts=[];
+  for(const r of runs){
+    const k=r.u?'b':'t';
+    if(parts.length&&parts[parts.length-1].k===k) parts[parts.length-1].v+=r.t;
+    else parts.push({k,v:r.t});
+  }
+  return parts;
+}
+const ANS_PUNCT='。.；;，,、';
+function cleanAns(s){
+  s=String(s||'').replace(/\r/g,'').trim();
+  while(s&&ANS_PUNCT.includes(s[s.length-1])) s=s.slice(0,-1).trim();
+  return s;
+}
+// ---- 题型识别正则 ----
+const JUDGE_RE=/^[（(]\s*([√×])\s*[）)]\s*([\s\S]*)$/;
+const ANS_LETTER_RE=/[（(]\s*([A-E])\s*[）)]/;
+// 判断题多种版式：前缀（√）题干 / 缺右括号（√题干 / 后缀 题干（√） / 标记后带纠错 题干（×）...
+function detectJudge(t){
+  let m;
+  const norm=c=>c==='╳'?'×':c;
+  m=/^[（(]\s*([√×╳])\s*[）)]\s*([\s\S]*)$/.exec(t);
+  if(m) return {answer:norm(m[1]),stem:m[2].trim()};
+  m=/^[（(]\s*([√×╳])[\s　]+([\s\S]*)$/.exec(t)||/^[（(]([√×╳])([一-龥][\s\S]*)$/.exec(t);
+  if(m) return {answer:norm(m[1]),stem:m[2].trim()};
+  m=/^([\s\S]*?)[（(]\s*([√×╳])\s*[）)]\s*$/.exec(t);
+  if(m) return {answer:norm(m[2]),stem:m[1].trim()};
+  // 通用：文中出现独立的（√）/（×）标记，后可能跟纠错文字，取标记前为题干
+  m=/^([\s\S]*?)[（(]\s*([√×╳])\s*[）)]/.exec(t);
+  if(m&&m[1].trim()) return {answer:norm(m[2]),stem:m[1].trim()};
+  return null;
+}
+function hasOptMarker(t){ OPT_MARKER_RE.lastIndex=0; return OPT_MARKER_RE.test(t); }
+// 题干答案标记：全文仅一个字母括号，且其后无实质内容（结尾或标点），区别于选项行
+function detectSingleStem(t){
+  const re=/[（(]\s*([A-E])\s*[）)]/g; let m; const marks=[];
+  while((m=re.exec(t))) marks.push({letter:m[1],index:m.index,end:m.index+m[0].length});
+  if(marks.length!==1) return null;
+  const after=t.slice(marks[0].end).trim();
+  if(after&&!/^[。.；;，,、\s]+$/.test(after)) return null;
+  return {answer:marks[0].letter,index:marks[0].index,end:marks[0].end};
+}
+// 多选题干：括号内为 2-4 个字母（可含空格），如（ BCD ）、( C D )、（ABC）
+function detectMultiStem(t){
+  const re=/[（(]\s*([A-E](?:\s*[A-E]){1,3})\s*[）)]/g; let m; const marks=[];
+  while((m=re.exec(t))) marks.push({letters:m[1].replace(/\s+/g,''),index:m.index,end:m.index+m[0].length});
+  if(marks.length!==1) return null;
+  const after=t.slice(marks[0].end).trim();
+  if(after&&!/^[。.；;，,、\s]+$/.test(after)) return null;
+  return {answer:marks[0].letters,index:marks[0].index,end:marks[0].end};
+}
+function isBoundary(t){
+  if(detectJudge(t)) return true;
+  if(detectSingleStem(t)||detectMultiStem(t)) return true;
+  if(/[？?]/.test(t)) return true;
+  if(/[（(]\s*\d+(\.\d+)?\s*分\s*[）)]/.test(t)) return true;
+  if(/^(简述|试述|论述|请问|请|什么|如何|哪些|为何|怎样|怎么|写出|画出|第四题)/.test(t)) return true;
+  return false;
+}
+// 选项标记：（A） / A. A、 A． / A 空格选项，支持一行多选项
+const OPT_MARKER_RE=/[（(]\s*([A-E])\s*[）)]|(?:^|[\s;；])([A-E])(?:[.、．]|\s+(?=\S)|(?=[一-龥]))/g;
+// 选项提取（兼容三种格式，支持一行多选项）
+function extractOptions(text){
+  const marks=[]; let m;
+  OPT_MARKER_RE.lastIndex=0;
+  while((m=OPT_MARKER_RE.exec(text))) marks.push({k:m[1]||m[2],end:m.index+m[0].length});
+  const opts=[];
+  for(let k=0;k<marks.length;k++){
+    const end=k+1<marks.length?marks[k+1].index:text.length;
+    const v=text.slice(marks[k].end,end).trim().replace(/[;；\s]+$/,'').trim();
+    if(v) opts.push({k:marks[k].k,t:v});
+  }
+  return opts;
+}
+// 符号/括号空格切分（仅在非单选字母时调用）
+function splitBlankText(t){
+  const parts=[]; let idx=0;
+  const re=/_{2,}\s*([^_]+?)\s*_{2,}|[（(]\s*([^（）()]*?)\s*[）)]/g; let m;
+  while((m=re.exec(t))){
+    if(m.index>idx) parts.push({k:'t',v:t.slice(idx,m.index)});
+    const ans=cleanAns(m[1]!==undefined?m[1]:m[2]);
+    parts.push(ans?{k:'b',v:ans}:{k:'t',v:m[0]});
+    idx=m.index+m[0].length;
+  }
+  if(idx<t.length) parts.push({k:'t',v:t.slice(idx)});
+  return parts;
+}
+// ---- 自动归类主引擎（forced 可强制题型） ----
+function classifyQuestions(paras, forced){
+  const E=[];
+  for(const runs of paras){
+    const text=paraText(runs).trim();
+    if(text) E.push({runs,text,under:runs.some(r=>r.u)});
+  }
+  const accept=(...types)=>!forced||types.includes(forced);
+  const out=[]; let i=0;
+  while(i<E.length){
+    const t=E[i].text;
+    if(/^题库[-－]/.test(t)){ i++; continue; }
+    const jd=detectJudge(t);
+    if(accept('judge')&&jd){
+      out.push({qtype:'judge',stem:cleanAns(jd.stem),answer:jd.answer==='√'?'√':'×'}); i++; continue;
+    }
+    if(accept('blank')&&E[i].under&&!/[？?]/.test(t)&&!/答\s*[:：]/.test(t)){
+      const parts=paraParts(E[i].runs).map(p=>({k:p.k,v:p.k==='b'?cleanAns(p.v):p.v})).filter(p=>p.v);
+      const blanks=parts.filter(p=>p.k==='b').map(p=>p.v);
+      if(blanks.length){ out.push({qtype:'blank',parts,blanks,n:blanks.length}); i++; continue; }
+    }
+    if(accept('blank')&&!/[？?]/.test(t)&&!/答\s*[:：]/.test(t)
+       &&!detectSingleStem(t)&&!detectMultiStem(t)&&!hasOptMarker(t)&&/_{2,}|[（(]/.test(t)){
+      const parts=splitBlankText(t).filter(p=>p.v).filter(p=>p.k!=='b'||!/^\d+(\.\d+)?分$/.test(p.v));
+      const blanks=parts.filter(p=>p.k==='b').map(p=>p.v);
+      if(blanks.length){ out.push({qtype:'blank',parts,blanks,n:blanks.length}); i++; continue; }
+    }
+    const sm=detectSingleStem(t);
+    if(accept('single')&&sm){
+      const stem=(t.slice(0,sm.index)+'（ ）'+t.slice(sm.end)).replace(/\s+/g,' ').trim();
+      const buf=[t.slice(sm.end)];
+      let j=i+1;
+      while(j<E.length){
+        const o=E[j];
+        if(o.under||isBoundary(o.text)) break;
+        if(hasOptMarker(o.text)){ buf.push(o.text); j++; } else break;
+      }
+      out.push({qtype:'single',stem,options:extractOptions(buf.join(' ')),answer:sm.answer});
+      i=j; continue;
+    }
+    const mm=detectMultiStem(t);
+    if(accept('multiple')&&mm){
+      const stem=(t.slice(0,mm.index)+'（ ）'+t.slice(mm.end)).replace(/\s+/g,' ').trim();
+      const buf=[t.slice(mm.end)];
+      let j=i+1;
+      while(j<E.length){
+        const o=E[j];
+        if(o.under||isBoundary(o.text)) break;
+        if(hasOptMarker(o.text)){ buf.push(o.text); j++; } else break;
+      }
+      out.push({qtype:'multiple',stem,options:extractOptions(buf.join(' ')),answer:mm.answer});
+      i=j; continue;
+    }
+    if(accept('short')){
+      const stemBuf=[]; const ansBuf=[];
+      let inAns=false, qMode=false, firstDone=false;
+      const addLine=(line)=>{
+        if(!firstDone){
+          firstDone=true;
+          const qm=/[？?]/.exec(line);
+          if(qm){
+            qMode=true;
+            const b=line.slice(0,qm.index+1).trim();
+            const a=line.slice(qm.index+1).trim();
+            if(b) stemBuf.push(b);
+            if(a){ inAns=true; ansBuf.push(a); }
+            return;
+          }
+        }
+        const mk=/^[\s\S]*?答\s*[:：]/.exec(line);
+        if(mk){ inAns=true;
+          const b=line.slice(0,mk.index).trim();
+          const a=line.slice(mk.index+mk[0].length).trim();
+          if(b) stemBuf.push(b); if(a) ansBuf.push(a);
+        }else if(inAns||qMode){
+          ansBuf.push(line);
+        }else stemBuf.push(line);
+      };
+      addLine(t);
+      let j=i+1;
+      while(j<E.length){
+        const o=E[j];
+        const numbered=/^\d+\s*[.、．)]/.test(o.text);
+        if(numbered){ addLine(o.text); j++; continue; }
+        if(o.under||isBoundary(o.text)) break;
+        addLine(o.text); j++;
+      }
+      out.push({qtype:'short',stem:cleanAns(stemBuf.join(' ')),answer:ansBuf.join('\n').trim()});
+      i=j; continue;
+    }
+    i++;
+  }
+  // 剔除无答案的简答（多为畸形/碎片行）
+  return out.filter(q=>q.qtype!=='short'||q.answer);
+}
+// ---- 去重键 ----
+function normKey(s){ return String(s).replace(/[\s，。.；;、（）()？?！!“”"'’：:（）]/g,'').toLowerCase(); }
+
+// ---- 管理员上传界面 ----
+let UP={items:[],fileName:''};
+function openUploadPanel(){
+  const main=document.getElementById('main');
+  main.innerHTML = `
+  <div class="card">
+    <div class="row"><div><b>📤 上传题库</b>
+      <div class="muted" style="margin-top:2px">上传 Word，程序自动扫描题目并归类，入库后全部门可刷</div></div>
+      <button class="sec-btn" id="upBack">返回</button>
+    </div>
+  </div>
+  <div class="card">
+    <label class="muted">选择 Word 文件（支持 .docx）</label>
+    <input id="upFile" type="file" accept=".docx,doc" style="width:100%;margin:8px 0 12px">
+    <div id="upDocHint" class="muted" style="display:none;background:#fff8e1;color:#9a6b00;padding:8px 10px;border-radius:8px;margin-bottom:10px"></div>
+    <label class="muted">题型识别</label>
+    <select id="upType" style="margin:6px 0 12px">
+      <option value="">自动识别并归类</option>
+      <option value="single">强制为单选题</option>
+      <option value="multiple">强制为多选题</option>
+      <option value="judge">强制为判断题</option>
+      <option value="blank">强制为填空题</option>
+      <option value="short">强制为简答/问答题</option>
+    </select>
+    <label class="muted">归属等级（决定哪些等级可见）</label>
+    <select id="upLevel" style="margin:6px 0 4px">
+      <option value="common">公共基础（全部等级可见）</option>
+      <option value="junior">初级</option>
+      <option value="middle">中级</option>
+      <option value="senior">高级</option>
+      <option value="technician">技师</option>
+      <option value="senior_tech">高级技师</option>
+    </select>
+  </div>
+  <div id="upResult"></div>`;
+  document.getElementById('upBack').onclick=()=>showAdminPanel();
+  document.getElementById('upFile').onchange=handleUpFile;
+}
+async function handleUpFile(){
+  const input=document.getElementById('upFile');
+  const hint=document.getElementById('upDocHint');
+  const box=document.getElementById('upResult');
+  const file=input.files[0]; if(!file) return;
+  hint.style.display='none';
+  if(/\.doc$/i.test(file.name)&&!/\.docx$/i.test(file.name)){
+    hint.style.display='block';
+    hint.innerHTML='检测到旧版 .doc，浏览器无法直接解析。请在 Word 中打开该文件 →「另存为」→ 选择 .docx 格式后再上传。';
+    box.innerHTML=''; return;
+  }
+  box.innerHTML='<div class="card"><div class="muted">正在解析并归类…</div></div>';
+  try{
+    const buf=await file.arrayBuffer();
+    const paras=await parseDocx(buf);
+    const forced=document.getElementById('upType').value;
+    const items=classifyQuestions(paras,forced);
+    UP={items,fileName:file.name};
+    renderUpResult();
+  }catch(e){
+    box.innerHTML='<div class="card"><div class="empty">解析失败：'+e.message+'</div></div>';
+  }
+}
+function renderUpResult(){
+  const box=document.getElementById('upResult');
+  const items=UP.items;
+  const cnt={single:0,multiple:0,judge:0,blank:0,short:0};
+  items.forEach(x=>cnt[x.qtype]++);
+  // 去重：与当前题库及本批比对
+  const exist=new Set();
+  ALL_Q.forEach(q=>exist.add(normKey(q.stem)));
+  (JOB.blanks||[]).forEach(b=>exist.add(normKey(paraText(b.parts.map(p=>({u:false,t:p.v}))))));
+  (JOB.shorts||[]).forEach(s=>exist.add(normKey(s.stem)));
+  const fresh=[]; const dup=[];
+  items.forEach(it=>{
+    const stem=it.qtype==='blank'?it.parts.filter(p=>p.k==='t').map(p=>p.v).join(''):it.stem;
+    const k=normKey(stem);
+    if(exist.has(k)) dup.push(it); else { exist.add(k); fresh.push(it); }
+  });
+  UP.fresh=fresh;
+  const typeName={single:'单选',multiple:'多选',judge:'判断',blank:'填空',short:'简答/问答'};
+  let prev='';
+  if(fresh.length){
+    prev=fresh.slice(0,8).map((it,i)=>{
+      const stem=it.qtype==='blank'?it.parts.map(p=>p.k==='b'?'＿':p.v).join(''):it.stem;
+      return '<div class="list-item"><span class="q-type">'+typeName[it.qtype]+'</span>'+esc(stem)+'</div>';
+    }).join('');
+  }
+  box.innerHTML = `
+  <div class="card">
+    <b>扫描结果</b>
+    <div style="margin:8px 0;line-height:1.9;font-size:14px">
+      单选 <b>${cnt.single}</b> · 多选 <b>${cnt.multiple}</b> · 判断 <b>${cnt.judge}</b> · 填空 <b>${cnt.blank}</b> · 简答/问答 <b>${cnt.short}</b><br>
+      可入库 <b style="color:var(--ok)">${fresh.length}</b> 题 · 重复已剔除 <b style="color:var(--warn)">${dup.length}</b> 题
+    </div>
+    ${fresh.length?'<div class="muted" style="margin-bottom:6px">预览（前8题）：</div>'+prev:''}
+    <button class="pri-btn" ${fresh.length?'':'disabled style="opacity:.5"'} id="upConfirm">确认导入 ${fresh.length} 题</button>
+  </div>`;
+  const btn=document.getElementById('upConfirm');
+  if(btn) btn.onclick=confirmImport;
+}
+async function confirmImport(){
+  const level=document.getElementById('upLevel').value;
+  const rows=UP.fresh.map(it=>({
+    qtype:it.qtype, level,
+    stem:it.qtype==='blank'?it.parts.filter(p=>p.k==='t').map(p=>p.v).join(''):it.stem,
+    options:(it.qtype==='single'||it.qtype==='multiple')?it.options:null,
+    answer:it.qtype==='blank'?it.blanks.join('；'):it.answer,
+    parts:it.qtype==='blank'?it.parts:null,
+    source_file:UP.fileName
+  }));
+  const btn=document.getElementById('upConfirm');
+  btn.disabled=true; btn.textContent='正在写入…';
+  try{
+    let inserted=[];
+    for(let i=0;i<rows.length;i+=200){
+      const r=await sbFetch('custom_questions','POST',rows.slice(i,i+200));
+      inserted=inserted.concat(r);
+    }
+    mergeCustomRows(inserted);
+    toast('已导入 '+inserted.length+' 题');
+    openUploadPanel();
+  }catch(e){
+    btn.disabled=false; btn.textContent='确认导入';
+    toast('导入失败：'+e.message);
+  }
+}
+// ---- 启动合并云端自定义题 ----
+let customSeq=0;
+function mergeCustomRows(rows){
+  JOB.blanks=JOB.blanks||[]; JOB.shorts=JOB.shorts||[];
+  rows.forEach(r=>{
+    if(r.qtype==='single'||r.qtype==='multiple'||r.qtype==='judge'){
+      customSeq++;
+      JOB.theory.push({sec_code:'UP',sec_name:'上传题库',level:r.level,
+        level_name:levelName(r.level),kind:'theory',type:r.qtype,difficulty:3,
+        stem:r.stem,options:r.options||[],answer:r.answer,fix:'',
+        id:'U'+String(customSeq).padStart(5,'0')});
+    }else if(r.qtype==='blank'&&r.parts){
+      const bl=r.parts.filter(p=>p.k==='b').map(p=>p.v);
+      JOB.blanks.push({parts:r.parts,blanks:bl,n:bl.length});
+    }else if(r.qtype==='short'){
+      JOB.shorts.push({stem:r.stem,answer:r.answer,source:'上传'});
+    }
+  });
+  JOB.theory.forEach(q=>QMAP[q.id]=q);
+}
+async function loadCustomQuestions(){
+  try{
+    const rows=await sbFetch('custom_questions?select=*&order=id.asc');
+    mergeCustomRows(rows);
+  }catch(e){ console.warn('custom load fail',e); }
+}
+
 // 启动
+loadCustomQuestions();
 render();
 // 如果已登录过（本地有userId），静默拉云端进度；否则弹登录框
 if(S.userId){
