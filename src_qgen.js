@@ -808,19 +808,28 @@ const QG_CAT_RULES = [
   {cat:'职业健康类', kw:['职业健康','职业病','劳动防护','防护用品','职业卫生','健康监护','粉尘','防毒','劳保','个体防护']},
   {cat:'环保类', kw:['环保','环境','排污','废水','废气','环评','生态','三废','污染','环境保护']}
 ];
-/* 按关键词命中数判定类目；正文不命中再看文件名；都不命中归综合类 */
+/* 按关键词命中数判定类目；优先用云端 exam_types 的动态关键词，未加载时回退内置规则；
+   正文不命中再看文件名；都不命中归综合类 */
 function qgAutoCat(text, filename){
   const src = String(text||'').slice(0, 20000);
+  let rules = QG_CAT_RULES;
+  if(typeof EXAM_TYPES!=='undefined' && EXAM_TYPES.length){
+    const dyn = EXAM_TYPES
+      .filter(t=>!t.builtin)
+      .map(t=>({cat:t.name, kw: (typeof examTypeKwList==='function')?examTypeKwList(t.name):String(t.keywords||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean)}))
+      .filter(r=>r.kw.length);
+    if(dyn.length) rules = dyn;
+  }
   let best = null, bestScore = 0;
-  QG_CAT_RULES.forEach(rule=>{
+  rules.forEach(rule=>{
     let score = 0;
-    rule.kw.forEach(k=>{ const m = src.split(k).length - 1; if(m>0) score += m; });
+    rule.kw.forEach(k=>{ if(!k)return; const m = src.split(k).length - 1; if(m>0) score += m; });
     if(score > bestScore){ bestScore = score; best = rule.cat; }
   });
   if(best) return best;
   const fn = filename || '';
-  for(const rule of QG_CAT_RULES){
-    if(rule.kw.some(k=>fn.indexOf(k) >= 0)) return rule.cat;
+  for(const rule of rules){
+    if(rule.kw.some(k=>k && fn.indexOf(k) >= 0)) return rule.cat;
   }
   return '综合类';
 }
@@ -834,6 +843,10 @@ async function qgPreCat(files){
 }
 
 function qgKnownCats(){
+  // 优先列出云端配置的全部专业类型（含尚未出题的空类型），回退到现有类目
+  if(typeof EXAM_TYPES!=='undefined' && EXAM_TYPES.length){
+    return EXAM_TYPES.filter(t=>!t.builtin).map(t=>t.name);
+  }
   return customCatList();
 }
 
@@ -926,6 +939,7 @@ async function qgConfirmImport(){
   const rows = QG.fresh.map(it=>({
     qtype: it.qtype,
     level: 'common',
+    category: cat,
     stem: it.qtype==='blank' ? it.parts.filter(p=>p.k==='t').map(p=>p.v).join('') : it.stem,
     options: (it.qtype==='single'||it.qtype==='multiple') ? it.options : null,
     answer: it.qtype==='blank' ? it.blanks.join('；') : it.answer,

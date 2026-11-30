@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>我考 · 智能刷题系统</title>
 <!-- PWA：添加到手机桌面，像APP一样全屏打开 -->
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%230f6e6e'/><text x='50' y='70' font-size='54' text-anchor='middle' fill='white'>考</text></svg>">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0f6e6e">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -59,6 +60,16 @@ select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8p
 .level-grid button{padding:10px 4px;border-radius:8px;background:#f0f3f6;font-weight:500;border:2px solid transparent;text-align:center}
 .level-grid button.on{background:var(--pri-bg);border-color:var(--pri);color:var(--pri-d);font-weight:600}
 .level-grid button .cnt{display:block;font-size:11px;color:var(--mute);font-weight:400;margin-top:2px}
+.prof-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.prof-chip{display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 6px;border-radius:10px;background:#f0f3f6;border:1px solid var(--line);cursor:pointer}
+.prof-chip:active{background:var(--pri-bg);border-color:var(--pri)}
+.group-grid{display:grid;grid-template-columns:1fr;gap:8px}
+.group-card{display:flex;align-items:center;gap:12px;padding:14px;border-radius:12px;background:#f0f3f6;border:1px solid var(--line);cursor:pointer;text-align:left}
+.group-card:active{background:var(--pri-bg);border-color:var(--pri)}
+.group-card .gicon{font-size:26px}
+.group-card .gname{font-weight:700;font-size:15px}
+.group-card .gdesc{font-size:12px;color:#7a8794;margin-top:2px;line-height:1.5}
+.group-card .gcount{margin-left:auto;font-size:12px;color:#7a8794;white-space:nowrap}
 
 /* 驾驶舱 */
 .lvl-card{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
@@ -598,6 +609,14 @@ async function showAdminPanel(){
         </div>
         <button class="pri-btn" style="margin-top:10px" id="btnUpload">上传 Word 题库</button>
       </div>`;
+    html += `
+      <div class="card">
+        <div class="row">
+          <div><b>🗂 专业类型管理</b>
+          <div class="muted" style="margin-top:2px">手动新增电气、钳工、注安、消防等专业类型，配置图标与自动归类关键词</div></div>
+        </div>
+        <button class="pri-btn" style="margin-top:10px" id="btnExamType">管理专业类型</button>
+      </div>`;
     if(list.length===0){
       html += '<div class="card"><div class="empty">还没有用户注册</div></div>';
     } else {
@@ -625,6 +644,7 @@ async function showAdminPanel(){
     document.getElementById('btnPaperGen').onclick = ()=>openPaperGenerator();
     document.getElementById('btnUpload').onclick = ()=>openUploadPanel();
     document.getElementById('btnQgen').onclick = ()=>openQgenPanel();
+    document.getElementById('btnExamType').onclick = ()=>openExamTypeManager();
   } catch(e){
     main.innerHTML = '<div class="card"><div class="empty">加载失败：'+e.message+'</div></div>';
   }
@@ -633,6 +653,118 @@ function toast(t){
   const el = document.getElementById('toast');
   el.textContent = t; el.classList.add('show');
   clearTimeout(el._t); el._t = setTimeout(()=>el.classList.remove('show'), 1600);
+}
+
+// ---------- 专业类型管理 ----------
+function openExamTypeManager(){
+  const main = document.getElementById('main');
+  const renderList = ()=>{
+    const cards = EXAM_TYPES.map(t=>{
+      const total = customCatTotal(t.name);
+      return `<div class="card">
+        <div class="row">
+          <div>
+            <b>${t.icon} ${esc(t.name)}</b>
+            <div class="muted" style="margin-top:2px;font-size:12px">题量 ${total} · 排序 ${t.sort}${t.builtin?' · 内置类型':''}</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="sec-btn" data-etedit="${t.id}">编辑</button>
+            ${t.builtin?'':`<button class="sec-btn" data-etdel="${t.id}">删除</button>`}
+          </div>
+        </div>
+        <div class="muted" style="margin-top:6px;font-size:12px">关键词：${esc(t.keywords||'（无）')}</div>
+      </div>`;
+    }).join('');
+    main.innerHTML = `
+      <div class="card">
+        <div class="row">
+          <div><b>🗂 专业类型管理</b>
+          <div class="muted" style="margin-top:2px">新增或管理工种/专业，配置后可在上传时选择、自动归类，并在首页和组卷中使用</div></div>
+          <button class="sec-btn" id="etBack">返回</button>
+        </div>
+      </div>
+      <div class="card"><button class="pri-btn" style="width:100%" id="etNew">＋ 新建专业类型</button></div>
+      ${cards}
+    `;
+    document.getElementById('etBack').onclick = ()=>showAdminPanel();
+    document.getElementById('etNew').onclick = ()=>etEditForm(null);
+    main.querySelectorAll('[data-etedit]').forEach(b=>
+      b.onclick = ()=>etEditForm(EXAM_TYPES.find(x=>String(x.id)===String(b.dataset.etedit))));
+    main.querySelectorAll('[data-etdel]').forEach(b=>
+      b.onclick = ()=>etDoDelete(b.dataset.etdel));
+  };
+  window._etRender = renderList;
+  renderList();
+}
+function etEditForm(t){
+  const isEdit = !!t;
+  const inp = 'width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;margin-top:6px';
+  openModal(`
+    <b>${isEdit?'编辑':'新建'}专业类型</b>
+    <div style="margin-top:12px">
+      <label class="muted">类型名称</label>
+      <input id="etfName" value="${t?esc(t.name):''}" placeholder="如：电气类" style="${inp}">
+    </div>
+    <div style="margin-top:10px">
+      <label class="muted">图标（一个表情符号）</label>
+      <input id="etfIcon" value="${t?esc(t.icon):'📘'}" style="${inp}">
+    </div>
+    <div style="margin-top:10px">
+      <label class="muted">主题色（十六进制，如 #2980b9）</label>
+      <input id="etfColor" value="${t?esc(t.color):'#0f6e6e'}" style="${inp}">
+    </div>
+    <div style="margin-top:10px">
+      <label class="muted">自动归类关键词（逗号分隔）</label>
+      <textarea id="etfKw" rows="3" style="${inp}">${t?esc(t.keywords):''}</textarea>
+    </div>
+    <div style="margin-top:10px">
+      <label class="muted">所属板块${t&&t.builtin?'（内置输气工固定为技能鉴定）':''}</label>
+      <select id="etfGrp" style="${inp}" ${t&&t.builtin?'disabled':''}>
+        ${EXAM_GROUPS.map(g=>{
+          const cur=t?t.grp:'knowledge';
+          return `<option value="${g.key}" ${cur===g.key?'selected':''}>${g.icon} ${g.name}</option>`;
+        }).join('')}
+      </select>
+    </div>
+    <div style="margin-top:10px" id="etfLevelsWrap">
+      <label class="muted">等级叫法（逗号分隔，仅技能鉴定类需要；如 初级工,中级工,高级工,技师,高级技师）</label>
+      <textarea id="etfLevels" rows="2" style="${inp}" placeholder="留空则不按等级区分">${t&&t.levels?esc(t.levels):''}</textarea>
+    </div>
+    <div style="margin-top:10px">
+      <label class="muted">排序（数字，越小越靠前）</label>
+      <input id="etfSort" type="number" value="${t?t.sort:EXAM_TYPES.length+1}" style="${inp}">
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="sec-btn" id="etfCancel" style="flex:1">取消</button>
+      <button class="pri-btn" id="etfSave" style="flex:1">保存</button>
+    </div>
+  `);
+  document.getElementById('etfCancel').onclick = closeModal;
+  const grpSel=document.getElementById('etfGrp');
+  document.getElementById('etfSave').onclick = async()=>{
+    try{
+      await saveExamType({
+        id:t?t.id:null,
+        name:document.getElementById('etfName').value,
+        icon:document.getElementById('etfIcon').value,
+        color:document.getElementById('etfColor').value,
+        keywords:document.getElementById('etfKw').value,
+        grp:(t&&t.builtin)?'skill':grpSel.value,
+        levels:document.getElementById('etfLevels').value,
+        sort:document.getElementById('etfSort').value
+      });
+      closeModal(); window._etRender(); toast('已保存');
+    }catch(e){ toast('保存失败：'+e.message); }
+  };
+}
+async function etDoDelete(id){
+  const t = EXAM_TYPES.find(x=>String(x.id)===String(id));
+  if(!t) return;
+  const total = customCatTotal(t.name);
+  if(total>0){ toast('该类型下还有 '+total+' 题，请先移走或删除题目'); return; }
+  if(!window.confirm('确认删除专业类型「'+t.name+'」？')) return;
+  try{ await deleteExamType(id); window._etRender(); toast('已删除'); }
+  catch(e){ toast('删除失败：'+e.message); }
 }
 function openModal(html){
   document.getElementById('modalBody').innerHTML = html;
@@ -646,6 +778,7 @@ document.getElementById('modalMask').addEventListener('click', e=>{
 
 // 登录拦截：未登录一律先弹登录框
 function requireLogin(){
+  if(S.admin) return true;
   if(!S.userId){ showLogin(); return false; }
   return true;
 }
@@ -724,17 +857,33 @@ function renderHome(){
   });
   const goal = S.settings.dailyGoal;
   const pctToday = Math.min(100, Math.round(todayDone/goal*100));
+  const builtinT = EXAM_TYPES.find(t=>t.builtin);
+  const groupCards = EXAM_GROUPS.map(g=>{
+    const n = examTypesByGroup(g.key).length;
+    return `<div class="group-card" data-group="${g.key}">
+      <span class="gicon">${g.icon}</span>
+      <span><div class="gname">${g.name}</div><div class="gdesc">${g.desc}</div></span>
+      <span class="gcount">${n} 项</span>
+    </div>`;
+  }).join('');
 
   return `
     <div class="card">
       <div class="row">
-        <div><b>当前等级：${levelName(S.level)}</b></div>
-        <button class="sec-btn" id="btnChangeLevel">切换</button>
+        <b>🛠 输气工 · 技能鉴定</b>
+        <span class="muted">五大等级</span>
       </div>
-      <div class="section-t">选择等级（含公共基础）</div>
+      <div class="muted" style="margin:4px 0 10px">点击等级进入对应题库（含公共基础），再选题型与模式</div>
       <div class="level-grid" id="levelGrid">
         ${lvlOrder.map(l=>`<button data-lvl="${l}" class="${S.level===l?'on':''}">${levelName(l)}<span class="cnt">${questionsForLevel(l).length}题</span></button>`).join('')}
       </div>
+      <button class="sec-btn" id="btnPracList" style="width:100%;margin-top:10px">🛠 实操项目背记（${ALL_P.length} 项）</button>
+    </div>
+
+    <div class="card">
+      <b>🗂 题库板块</b>
+      <div class="muted" style="margin:4px 0 10px">按用途选择，进入后再选具体工种或专业</div>
+      <div class="group-grid">${groupCards}</div>
     </div>
 
     <div class="card">
@@ -748,16 +897,136 @@ function renderHome(){
     </div>
 
     <div class="card">
-      <b>📊 五等级学习驾驶舱</b>
+      <b>📊 输气工五等级学习驾驶舱</b>
       <div style="margin-top:6px">${cards}</div>
     </div>
+  `;
+}
 
+// ---------- 专业题库（自定义 CUSTOM_LIB）----------
+function normCustomQ(r){
+  return Object.assign({}, r, {type:r.qtype, id:'c'+r.id, sec_code:r.cat||'', sec_name:r.cat||''});
+}
+function goHome(){
+  curTab='home';
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+  document.querySelector('[data-tab=home]').classList.add('on');
+  render();
+}
+/* 板块浏览页：列出某板块下全部类型，再进入具体专业 */
+function openGroup(grp){
+  const g=groupDef(grp);
+  const list=examTypesByGroup(grp);
+  curTab='practice'; P=null;
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+  const navP=document.querySelector('[data-tab=practice]'); if(navP)navP.classList.add('on');
+  const main=document.getElementById('main');
+  main.innerHTML=`
     <div class="card">
-      <b>🛠 实操项目背记</b>
-      <div class="muted" style="margin:6px 0 10px">${ALL_P.length} 个操作项目（初${ALL_P.filter(p=>p.level==='junior').length} / 中${ALL_P.filter(p=>p.level==='middle').length} / 高${ALL_P.filter(p=>p.level==='senior').length}）</div>
-      <button class="sec-btn" id="btnPracList" style="width:100%">查看实操项目卡</button>
+      <div class="row">
+        <div><b>${g.icon} ${g.name}</b><div class="muted" style="margin-top:2px">${g.desc}</div></div>
+        <button class="sec-btn" id="grpBack">返回首页</button>
+      </div>
+    </div>
+    <div class="card">
+      ${list.length?`<div class="prof-grid">
+        ${list.map(t=>`<button class="prof-chip" data-grp-prof="${esc(t.name)}">
+          <span style="font-size:22px">${t.icon}</span>
+          <span style="font-weight:600">${esc(t.name)}</span>
+          <span class="muted" style="font-size:11px">${t.builtin?'技能等级':customCatTotal(t.name)+' 题'}</span>
+        </button>`).join('')}
+      </div>`:'<div class="empty">该板块暂无类型，可在管理员“专业类型管理”中新建</div>'}
+    </div>`;
+  document.getElementById('grpBack').onclick=goHome;
+  main.querySelectorAll('[data-grp-prof]').forEach(b=>{
+    b.onclick=()=>openProfessional(b.dataset.grpProf);
+  });
+}
+
+function openProfessional(cat){
+  const t = examTypeByName(cat);
+  if(t && t.builtin){
+    goHome();
+    setTimeout(()=>{const g=document.getElementById('levelGrid');if(g)g.scrollIntoView({behavior:'smooth'});},120);
+    return;
+  }
+  const main=document.getElementById('main');
+  const total=customCatTotal(cat);
+  const isSkill = t && t.grp==='skill';
+  // 技能鉴定类：优先用配置的等级叫法，再补充题目里实际出现但未配置的等级
+  const skillLevels=[];
+  if(isSkill) examLevelList(t).forEach(l=>skillLevels.push(l));
+  CUSTOM_TYPES.forEach(ty=>customRows(cat,ty).forEach(r=>{
+    if(isSkill && r.level && !skillLevels.includes(r.level))skillLevels.push(r.level);
+  }));
+  const badges=CUSTOM_TYPES.map(ty=>{
+    const n=customTypeCount(cat,ty);
+    return n?`<span class="lib-badge">${CUSTOM_TYPE_NAME[ty]} ${n}</span>`:'';
+  }).join('');
+  curTab='practice';
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+  document.querySelector('[data-tab=practice]').classList.add('on');
+  main.innerHTML=`
+    <div class="card">
+      <div class="row">
+        <div><b>${t?t.icon:'📚'} ${esc(cat)}</b><div class="muted" style="margin-top:2px">共 ${total} 题${isSkill?' · 按等级区分':''}</div></div>
+        <button class="sec-btn" id="profBack">返回首页</button>
+      </div>
+      <div class="lib-badges" style="margin-top:8px">${badges}</div>
+    </div>
+    <div class="card">
+      ${isSkill?`<div style="margin-bottom:10px">
+        <label class="muted">等级</label>
+        <select id="profLevel">
+          <option value="">全部等级</option>
+          ${skillLevels.map(lv=>`<option value="${esc(lv)}">${esc(lv)}</option>`).join('')}
+        </select>
+      </div>`:''}
+      <div style="margin-bottom:10px">
+        <label class="muted">题型</label>
+        <select id="profType">
+          <option value="">全部题型</option>
+          ${CUSTOM_TYPES.map(ty=>`<option value="${ty}">${CUSTOM_TYPE_NAME[ty]}</option>`).join('')}
+        </select>
+      </div>
+      <div style="margin-bottom:10px">
+        <label class="muted">顺序</label>
+        <select id="profOrder">
+          <option value="seq">顺序练习</option>
+          <option value="rand">随机练习</option>
+        </select>
+      </div>
+      <div style="margin-bottom:14px">
+        <label class="muted">模式</label>
+        <select id="profMode">
+          <option value="answer">答题模式</option>
+          <option value="blind">背题模式</option>
+        </select>
+      </div>
+      <button class="pri-btn" id="profStart" style="width:100%">开始刷题</button>
+      <button class="sec-btn" id="profView" style="width:100%;margin-top:8px">查看全部题目</button>
     </div>
   `;
+  document.getElementById('profBack').onclick=goHome;
+  document.getElementById('profStart').onclick=()=>{
+    if(!requireLogin())return;
+    const ty=document.getElementById('profType').value;
+    const order=document.getElementById('profOrder').value;
+    const mode=document.getElementById('profMode').value;
+    const lvEl=document.getElementById('profLevel');
+    const lvVal=lvEl?lvEl.value:'';
+    let list=[];
+    (ty?[ty]:CUSTOM_TYPES).forEach(x=>{
+      let rows=customRows(cat,x);
+      if(lvVal)rows=rows.filter(r=>r.level===lvVal);
+      list=list.concat(rows.map(normCustomQ));
+    });
+    if(order==='rand')shuffle(list);
+    if(!list.length){toast('该条件下暂无题目');return;}
+    P={source:'custom',cat,list,idx:0,answers:{},mode};
+    render();
+  };
+  document.getElementById('profView').onclick=()=>openLibCat(cat);
 }
 
 // ---------- 刷题 ----------
@@ -809,50 +1078,38 @@ function renderPractice(){
   }
   // 刷题进行中
   const q = P.list[P.idx];
-  const p = S.progress[q.id];
   const answered = P.answers[q.id];
-  const typeLabel = {single:'单选题',judge:'判断题',multiple:'多选题'}[q.type];
-  const typeCls = {single:'',judge:'judge',multiple:'multi'}[q.type];
-  let optsHtml;
+  const isCustom = P.source==='custom';
+  const LABEL = {single:'单选题',multiple:'多选题',judge:'判断题',blank:'填空题',short:'简答题'};
+  const typeLabel = LABEL[q.type] || '';
+  const typeCls = {single:'',judge:'judge',multiple:'multi',blank:'blank',short:'short'}[q.type];
+  const tagText = isCustom ? (P.cat||'') : (q.sec_code+' '+q.sec_name);
+  const blankAns = q.blanks ? q.blanks.join('；') : q.answer;
+  let bodyHtml='';
   if(q.type==='judge'){
-    optsHtml = ['√','×'].map(k=>{
-      let cls = 'opt';
+    bodyHtml = ['√','×'].map(k=>{
+      let cls='opt';
       if(P.mode==='answer'){
-        if(answered){
-          if(k===q.answer) cls+=' correct dis';
-          else if(answered===k) cls+=' wrong dis';
-          else cls+=' dis';
-        }
-      } else if(P.mode==='blind'){
-        if(k===q.answer) cls+=' correct';
-        else cls+=' dis';
-      }
+        if(answered){ if(k===q.answer)cls+=' correct dis'; else if(answered===k)cls+=' wrong dis'; else cls+=' dis'; }
+      }else if(k===q.answer){cls+=' correct';}else{cls+=' dis';}
       return `<div class="${cls}"><div class="k">${k}</div><div>${k==='√'?'正确':'错误'}</div></div>`;
     }).join('');
-  } else {
-    optsHtml = q.options.map(o=>{
-      let cls = 'opt';
+  } else if(q.type==='single'||q.type==='multiple'){
+    bodyHtml = (q.options||[]).map(o=>{
+      let cls='opt';
       if(P.mode==='answer'){
-        if(answered){
-          const ansSet = q.answer.split(',');
-          if(ansSet.includes(o.k)) cls+=' correct dis';
-          else if((answered||'').includes(o.k)) cls+=' wrong dis';
-          else cls+=' dis';
-        }
-      } else if(P.mode==='blind'){
-        const ansSet = q.answer.split(',');
-        if(ansSet.includes(o.k)) cls+=' correct';
-        else cls+=' dis';
-      }
+        if(answered){const as=q.answer.split(',');if(as.includes(o.k))cls+=' correct dis';else if((answered||'').includes(o.k))cls+=' wrong dis';else cls+=' dis';}
+      }else{const as=q.answer.split(',');if(as.includes(o.k))cls+=' correct';else cls+=' dis';}
       return `<div class="${cls}" data-opt="${o.k}"><div class="k">${o.k}</div><div>${o.t}</div></div>`;
     }).join('');
+  } else {
+    bodyHtml = `<div class="pq" style="padding:0;line-height:1.9">${esc(q.stem)}</div>`;
   }
-  const showAnalysis = (P.mode==='blind') || (P.mode==='answer' && answered);
+  const selfEval = (q.type==='blank'||q.type==='short') && P.mode==='answer' && !answered;
+  const showAnalysis = (P.mode==='blind') || answered;
   const isFav = S.fav.includes(q.id);
-  const noOptWarn = (q.type!=='judge' && (q.no_options || q.options.length<2))
-    ? `<div style="padding:10px;background:#fff8e1;border:1px dashed #ffe082;border-radius:8px;color:#8a6d00;font-size:12px;margin-bottom:10px">
-        ⚠️ 本题原始 Word 中含图片/特殊排版，选项文字未完整识别。<br>正确答案：<b>${q.answer}</b>。详见原文档。
-      </div>` : '';
+  const ansDisplay = q.type==='judge'?(q.answer==='√'?'正确':'错误')
+    : q.type==='blank'?blankAns : q.answer;
   return `
     <div class="row" style="margin-bottom:8px">
       <div class="muted">${P.idx+1} / ${P.list.length}</div>
@@ -860,13 +1117,14 @@ function renderPractice(){
       <button class="muted" id="btnExitP" style="padding:4px 8px">退出</button>
     </div>
     <div class="card">
-      <div><span class="q-type ${typeCls}">${typeLabel}</span><span class="tag">${q.sec_code} ${q.sec_name}</span></div>
-      <div class="q-stem">${q.stem}</div>
-      ${noOptWarn}
-      ${optsHtml}
-      <div class="analysis ${showAnalysis?'show':''} ${answered && answered!==q.answer?'wrong':''}">
-        <div>✅ 正确答案：<b>${q.type==='judge'?(q.answer==='√'?'正确':'错误'):q.answer}</b></div>
-        ${q.fix?`<div style="margin-top:6px">📝 ${q.fix}</div>`:''}
+      <div><span class="q-type ${typeCls}">${typeLabel}</span><span class="tag">${esc(tagText)}</span></div>
+      ${(q.type==='blank'||q.type==='short')?'':`<div class="q-stem">${q.stem}</div>`}
+      ${bodyHtml}
+      ${selfEval?`<div style="display:flex;gap:8px;margin-top:12px">
+        <button class="sec-btn" id="selfRight" style="flex:1">我答对了</button>
+        <button class="sec-btn" id="selfWrong" style="flex:1">我答错了</button></div>`:''}
+      <div class="analysis ${showAnalysis?'show':''}">
+        <div>✅ 参考答案：<b>${esc(ansDisplay)}</b></div>
       </div>
       <div class="qnav">
         <button class="prev" id="btnPrev">上一题</button>
@@ -1060,14 +1318,21 @@ function logout(){
 // ============== 事件绑定 ==============
 function bindPageEvents(){
   if(curTab==='home'){
+    document.querySelectorAll('.group-card[data-group]').forEach(b=>{
+      b.onclick = ()=>openGroup(b.dataset.group);
+    });
+    const enterLevel=lvl=>{
+      S.level=lvl; saveState(); P=null; curTab='practice';
+      document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+      document.querySelector('[data-tab=practice]').classList.add('on');
+      render();
+    };
     document.querySelectorAll('#levelGrid button').forEach(b=>{
-      b.onclick = ()=>{ S.level=b.dataset.lvl; saveState(); render(); };
+      b.onclick = ()=>enterLevel(b.dataset.lvl);
     });
     document.querySelectorAll('.lvl-card[data-golevel]').forEach(el=>{
-      el.onclick = ()=>{ S.level=el.dataset.golevel; saveState(); render(); };
+      el.onclick = ()=>enterLevel(el.dataset.golevel);
     });
-    const btnCL = document.getElementById('btnChangeLevel');
-    if(btnCL) btnCL.onclick = ()=> document.getElementById('levelGrid').scrollIntoView({behavior:'smooth'});
     const btnToday = document.getElementById('btnStartToday');
     if(btnToday) btnToday.onclick = startTodayPractice;
     const btnPrac = document.getElementById('btnPracList');
@@ -1151,6 +1416,12 @@ function startPracticeFromConfig(){
 function bindPracticeEvents(){
   const q = P.list[P.idx];
   const answered = P.answers[q.id];
+
+  // 填空/简答：自评对错
+  const sr=document.getElementById('selfRight');
+  if(sr)sr.onclick=()=>{P.answers[q.id]='√';recordAnswer(q,q.answer);render();};
+  const sw=document.getElementById('selfWrong');
+  if(sw)sw.onclick=()=>{P.answers[q.id]='×';recordAnswer(q,'__self_wrong__');render();};
 
   // 选项点击（答题模式下判分）
   document.querySelectorAll('[data-opt]').forEach(el=>{
@@ -1428,6 +1699,13 @@ function openPaperGenerator(){
   const main = document.getElementById('main');
   const lvlOpts = ['junior','middle','senior','technician','senior_tech']
     .map(l=>`<option value="${l}">${levelName(l)}（理论${questionsForLevel(l).length}题）</option>`).join('');
+  const profOpts = EXAM_GROUPS.map(g=>{
+    const ts=EXAM_TYPES.filter(t=>!t.builtin && t.grp===g.key);
+    if(!ts.length)return '';
+    return `<optgroup label="${g.icon} ${g.name}">
+      ${ts.map(t=>`<option value="${esc(t.name)}">${esc(t.name)}（${customCatTotal(t.name)}题）</option>`).join('')}
+    </optgroup>`;
+  }).join('');
   main.innerHTML = `
     <div class="card">
       <b>📝 试卷组卷器</b>
@@ -1451,10 +1729,21 @@ function openPaperGenerator(){
         <select id="pgQuarter">${[1,2,3,4].map(q=>`<option value="${q}">第${CN_NUM[q-1]}季度</option>`).join('')}</select>
       </div>
       <div style="margin-bottom:12px">
+        <label class="muted">出卷范围</label>
+        <select id="pgScope">
+          <option value="level" selected>技能鉴定（按等级抽题）</option>
+          <option value="cat">专业类型（按工种/专业抽题）</option>
+        </select>
+      </div>
+      <div style="margin-bottom:12px" id="pgLevelWrap">
         <label class="muted">适用等级（决定抽题范围，含公共基础）</label>
         <select id="pgLevel">${lvlOpts}</select>
       </div>
-      <div>
+      <div style="margin-bottom:12px;display:none" id="pgCatWrap">
+        <label class="muted">专业类型（仅从该专业题库抽题）</label>
+        <select id="pgProfCat">${profOpts}</select>
+      </div>
+      <div id="pgDiffWrap">
         <label class="muted">题目难度（题库按1-5级标注，1最易、5最难）</label>
         <select id="pgDiff">
           <option value="">不限（难度混合）</option>
@@ -1507,10 +1796,12 @@ function openPaperGenerator(){
   `;
   document.getElementById('pgType').onchange = applyPgPreset;
   document.getElementById('pgLevel').onchange = renderPgMixList;
+  document.getElementById('pgScope').onchange = applyPgScope;
   document.querySelectorAll('.pg-row input').forEach(el=>el.addEventListener('input',updatePgTotal));
   document.getElementById('pgGenerate').onclick = generatePaper;
   renderPgMixList();
   applyPgPreset();
+  applyPgScope();
 }
 
 /* ===== 题库分类占比 ===== */
@@ -1581,6 +1872,16 @@ function mixAlloc(n, mix){
   return alloc;
 }
 
+function applyPgScope(){
+  const scopeEl=document.getElementById('pgScope');
+  if(!scopeEl) return;
+  const isCat = scopeEl.value==='cat';
+  document.getElementById('pgLevelWrap').style.display = isCat?'none':'block';
+  document.getElementById('pgCatWrap').style.display = isCat?'block':'none';
+  document.getElementById('pgDiffWrap').style.display = isCat?'none':'block';
+  document.getElementById('pgMixCard').style.display = isCat?'none':'block';
+}
+
 function applyPgPreset(){
   const ptype = document.getElementById('pgType').value;
   // “其他”与季度卷同为 A4 框架，复用其数量组成
@@ -1640,7 +1941,8 @@ function pickCatQuestions(level, diff, type, n, cat){
   return { picked: base.slice(0,n), available: base.length, relaxed:0 };
 }
 function pickMixed(level, diff, type, n, mix){
-  if(!mix || mix.length < 2) return pickQuestions(level, diff, type, n);
+  if(!mix || !mix.length) return pickQuestions(level, diff, type, n);
+  if(mix.length===1 && mix[0].cat==='内置题库') return pickQuestions(level, diff, type, n);
   const alloc = mixAlloc(n, mix);
   let picked = [], relaxed = 0, avail = 0;
   const notes = [];
@@ -1652,24 +1954,35 @@ function pickMixed(level, diff, type, n, mix){
     if(r.picked.length < a.n) notes.push(`${a.cat} 缺 ${a.n-r.picked.length} 题`);
   });
   if(picked.length < n){
+    // 单一专业锁定时，补题也只从该专业，不跨类
+    const lockCat = (mix.length===1 && mix[0].cat!=='内置题库') ? mix[0].cat : null;
     const have = new Set(picked.map(q=>q.id));
     const extra = [];
-    questionsForLevel(level).filter(q=>q.type===type && !have.has(q.id)).forEach(q=>extra.push(q));
-    customCatList().forEach(c=>customRows(c,type).filter(q=>!have.has(q.id)).forEach(q=>extra.push(q)));
+    if(lockCat){
+      customRows(lockCat,type).filter(q=>!have.has(q.id)).forEach(q=>extra.push(q));
+    } else {
+      questionsForLevel(level).filter(q=>q.type===type && !have.has(q.id)).forEach(q=>extra.push(q));
+      customCatList().forEach(c=>customRows(c,type).filter(q=>!have.has(q.id)).forEach(q=>extra.push(q)));
+    }
     if(type!=='judge') extra.filter(q=>q.options && q.options.length>=2);
     shuffle(extra);
     const add = extra.slice(0, n-picked.length);
     picked = picked.concat(add);
-    if(add.length) notes.push(`已跨分类补 ${add.length} 题`);
+    if(add.length && !lockCat) notes.push(`已跨分类补 ${add.length} 题`);
   }
   return { picked, available: avail, relaxed, notes };
 }
 
 /* 按分类占比抽填空（内置 JOB.blanks + 自定义 CUSTOM_LIB） */
 function pickBlanksMixed(n, mix){
+  const lockCat = (mix && mix.length===1 && mix[0].cat!=='内置题库') ? mix[0].cat : null;
   const allBlanks = [];
-  (JOB.blanks||[]).forEach(x=>allBlanks.push(x));
-  customCatList().forEach(c=>customRows(c,'blank').forEach(x=>allBlanks.push(x)));
+  if(lockCat){
+    customRows(lockCat,'blank').forEach(x=>allBlanks.push(x));
+  } else {
+    (JOB.blanks||[]).forEach(x=>allBlanks.push(x));
+    customCatList().forEach(c=>customRows(c,'blank').forEach(x=>allBlanks.push(x)));
+  }
   const catOfBlank = x => x.cat || '内置题库';
   const pool = allBlanks.filter(x=>(x.n||1)===1).slice();
   if(!mix || mix.length < 2){
@@ -1700,9 +2013,14 @@ function pickBlanksMixed(n, mix){
 
 /* 按分类占比抽问答（内置 JOB.shorts + 自定义 CUSTOM_LIB） */
 function pickShortsMixed(n, mix){
+  const lockCat = (mix && mix.length===1 && mix[0].cat!=='内置题库') ? mix[0].cat : null;
   const all = [];
-  (JOB.shorts||[]).filter(x=>x.answer && x.answer.length>=15).forEach(x=>all.push(x));
-  customCatList().forEach(c=>customRows(c,'short').filter(x=>x.answer && x.answer.length>=15).forEach(x=>all.push(x)));
+  if(lockCat){
+    customRows(lockCat,'short').filter(x=>x.answer && x.answer.length>=15).forEach(x=>all.push(x));
+  } else {
+    (JOB.shorts||[]).filter(x=>x.answer && x.answer.length>=15).forEach(x=>all.push(x));
+    customCatList().forEach(c=>customRows(c,'short').filter(x=>x.answer && x.answer.length>=15).forEach(x=>all.push(x)));
+  }
   const catOfShort = x => x.cat || '内置题库';
   const pick = (pool, cnt)=>{
     const primary = pool.filter(x=>x.source==='简答');
@@ -1726,6 +2044,7 @@ function pickShortsMixed(n, mix){
 
 function generatePaper(){
   const ptype = document.getElementById('pgType').value;
+  const scope = document.getElementById('pgScope').value;
   const level = document.getElementById('pgLevel').value;
   const diff = document.getElementById('pgDiff').value;
   const quarter = parseInt(document.getElementById('pgQuarter').value);
@@ -1733,12 +2052,19 @@ function generatePaper(){
   const station = document.getElementById('pgStation').value.trim();
   const titleEl = document.getElementById('pgPaperTitle');
   const paperTitle = titleEl ? titleEl.value.trim() : '';
-  const mixRaw = readPgMix();
-  const mixSum = mixRaw.reduce((a,b)=>a+b.pct,0);
-  if(mixRaw.length > 1 && mixSum !== 100){ toast('题库分类占比合计需为 100%（当前 '+mixSum+'%）'); return; }
-  const mix = (mixRaw.length > 1 && mixSum === 100) ? mixRaw : null;
+  let mix;
+  if(scope==='cat'){
+    const profCat = document.getElementById('pgProfCat').value;
+    if(!profCat){ toast('请选择专业类型'); return; }
+    mix = [{cat:profCat,pct:100}];
+  } else {
+    const mixRaw = readPgMix();
+    const mixSum = mixRaw.reduce((a,b)=>a+b.pct,0);
+    if(mixRaw.length > 1 && mixSum !== 100){ toast('题库分类占比合计需为 100%（当前 '+mixSum+'%）'); return; }
+    mix = (mixRaw.length > 1 && mixSum === 100) ? mixRaw : null;
+  }
   if(ptype==='other' && !paperTitle){ toast('选择“其他”类型需填写试卷名称'); return; }
-  const base = { ptype, level, diff, quarter, company, station, paperTitle, mix };
+  const base = { ptype, level, diff, quarter, company, station, paperTitle, mix, scope };
 
   if(ptype==='onboard'){ generateOnboardPaper(base); return; }
 
@@ -2315,19 +2641,37 @@ function openUploadPanel(){
       <option value="blank">强制为填空题</option>
       <option value="short">强制为简答/问答题</option>
     </select>
-    <label class="muted">归属等级（决定哪些等级可见）</label>
-    <select id="upLevel" style="margin:6px 0 4px">
-      <option value="common">公共基础（全部等级可见）</option>
-      <option value="junior">初级</option>
-      <option value="middle">中级</option>
-      <option value="senior">高级</option>
-      <option value="technician">技师</option>
-      <option value="senior_tech">高级技师</option>
+    <label class="muted">专业类型（工种/专业，决定归类与所属板块）</label>
+    <select id="upCat" style="margin:6px 0 4px">
+      <option value="">自动识别（按文件名与内容）</option>
+      ${EXAM_GROUPS.map(g=>{
+        const ts=(typeof EXAM_TYPES!=='undefined'?EXAM_TYPES:[]).filter(t=>!t.builtin && t.grp===g.key);
+        return `<optgroup label="${g.icon} ${g.name}">
+          ${ts.map(t=>`<option value="${esc(t.name)}">${t.icon} ${esc(t.name)}</option>`).join('')}
+        </optgroup>`;
+      }).join('')}
     </select>
+    <label class="muted" style="margin-top:10px">归属等级（技能鉴定类按等级区分；可手动输入该工种等级叫法）</label>
+    <input id="upLevel" list="upLevelList" placeholder="选择或输入，如 初级工 / 公共基础；留空则全等级可见" style="margin:6px 0 4px">
+    <datalist id="upLevelList"></datalist>
   </div>
   <div id="upResult"></div>`;
   document.getElementById('upBack').onclick=()=>showAdminPanel();
   document.getElementById('upFile').onchange=handleUpFile;
+  const refreshUpLevels=()=>{
+    const cv=document.getElementById('upCat').value;
+    const t=examTypeByName(cv);
+    let names=[];
+    if(t){
+      names=examLevelList(t).slice();
+    }else{
+      (EXAM_TYPES||[]).forEach(x=>examLevelList(x).forEach(l=>{if(!names.includes(l))names.push(l);}));
+    }
+    if(!names.includes('common'))names.unshift('common');
+    document.getElementById('upLevelList').innerHTML=names.map(l=>`<option value="${esc(levelName(l))}">`).join('');
+  };
+  document.getElementById('upCat').onchange=refreshUpLevels;
+  refreshUpLevels();
 }
 async function handleUpFile(){
   const input=document.getElementById('upFile');
@@ -2400,15 +2744,25 @@ function renderUpResult(){
   if(btn) btn.onclick=confirmImport;
 }
 async function confirmImport(){
-  const level=document.getElementById('upLevel').value;
-  const rows=UP.fresh.map(it=>({
-    qtype:it.qtype, level,
-    stem:it.qtype==='blank'?it.parts.filter(p=>p.k==='t').map(p=>p.v).join(''):it.stem,
-    options:(it.qtype==='single'||it.qtype==='multiple')?it.options:null,
-    answer:it.qtype==='blank'?it.blanks.join('；'):it.answer,
-    parts:it.qtype==='blank'?it.parts:null,
-    source_file:it._src || (UP.files&&UP.files[0]) || ''
-  }));
+  let level=document.getElementById('upLevel').value.trim();
+  if(!level || level==='公共基础') level='common';
+  const cat=document.getElementById('upCat').value;
+  const rows=UP.fresh.map(it=>{
+    let src=it._src || (UP.files&&UP.files[0]) || '';
+    // 指定专业类型时写入 category，并确保来源带【类型】前缀
+    if(cat){
+      if(!/^[【\[]/.test(src)) src='【'+cat+'】'+src;
+    }
+    return {
+      qtype:it.qtype, level,
+      category: cat || (cat===''?null:cat),
+      stem:it.qtype==='blank'?it.parts.filter(p=>p.k==='t').map(p=>p.v).join(''):it.stem,
+      options:(it.qtype==='single'||it.qtype==='multiple')?it.options:null,
+      answer:it.qtype==='blank'?it.blanks.join('；'):it.answer,
+      parts:it.qtype==='blank'?it.parts:null,
+      source_file:src
+    };
+  });
   const btn=document.getElementById('upConfirm');
   btn.disabled=true; btn.textContent='正在写入…';
   try{
@@ -2491,6 +2845,58 @@ async function loadCustomQuestions(){
     const rows=await sbFetch('custom_questions?select=*&order=id.asc');
     mergeCustomRows(rows);
   }catch(e){ console.warn('custom load fail',e); }
+}
+
+// ---- 专业类型（工种）配置：exam_types ----
+let EXAM_TYPES = [];   // [{id,name,icon,color,keywords,sort,builtin,grp,levels}]
+// 三大板块定义
+const EXAM_GROUPS = [
+  {key:'skill',     name:'技能鉴定',  icon:'🛠', desc:'输气工、钳工等工种，按等级鉴定'},
+  {key:'cert',      name:'考证',      icon:'📕', desc:'注册安全工程师、一建、二建等执业资格'},
+  {key:'knowledge', name:'专项知识库', icon:'📚', desc:'资料检索生成，可刷题可出卷，日常工作与迎检备查'}
+];
+const groupDef = key => EXAM_GROUPS.find(g=>g.key===key) || EXAM_GROUPS[2];
+
+async function loadExamTypes(){
+  try{
+    EXAM_TYPES = await sbFetch('exam_types?select=*&order=sort.asc');
+  }catch(e){ console.warn('exam_types load fail',e); EXAM_TYPES=[]; }
+}
+function examTypeByName(name){ return EXAM_TYPES.find(t=>t.name===name) || null; }
+function examTypesByGroup(grp){ return EXAM_TYPES.filter(t=>(t.grp||'knowledge')===grp); }
+function examTypeKwList(name){
+  const t = examTypeByName(name);
+  return t ? String(t.keywords||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean) : [];
+}
+/* 某类型的等级叫法：输气工 builtin 用内置固定五等级，其余从 levels 解析 */
+function examLevelList(t){
+  if(!t) return [];
+  if(t.builtin) return ['junior','middle','senior','technician','senior_tech'];
+  return String(t.levels||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean);
+}
+/* 新建或更新专业类型，返回最新记录 */
+async function saveExamType(data){
+  const payload = {
+    name:String(data.name||'').trim(),
+    icon:data.icon||'📘',
+    color:data.color||'#0f6e6e',
+    keywords:String(data.keywords||'').trim(),
+    sort:Number(data.sort)||0,
+    grp:data.grp||'knowledge',
+    levels:String(data.levels||'').trim()
+  };
+  if(!payload.name) throw new Error('类型名称不能为空');
+  if(data.id){
+    await sbFetch('exam_types?id=eq.'+encodeURIComponent(data.id), 'PATCH', payload);
+  }else{
+    await sbFetch('exam_types', 'POST', payload);
+  }
+  await loadExamTypes();
+  return examTypeByName(payload.name);
+}
+async function deleteExamType(id){
+  await sbFetch('exam_types?id=eq.'+encodeURIComponent(id), 'DELETE');
+  await loadExamTypes();
 }
 
 /* ===================== 资料生题：分析文件资料生成题库 ===================== */
@@ -3303,19 +3709,28 @@ const QG_CAT_RULES = [
   {cat:'职业健康类', kw:['职业健康','职业病','劳动防护','防护用品','职业卫生','健康监护','粉尘','防毒','劳保','个体防护']},
   {cat:'环保类', kw:['环保','环境','排污','废水','废气','环评','生态','三废','污染','环境保护']}
 ];
-/* 按关键词命中数判定类目；正文不命中再看文件名；都不命中归综合类 */
+/* 按关键词命中数判定类目；优先用云端 exam_types 的动态关键词，未加载时回退内置规则；
+   正文不命中再看文件名；都不命中归综合类 */
 function qgAutoCat(text, filename){
   const src = String(text||'').slice(0, 20000);
+  let rules = QG_CAT_RULES;
+  if(typeof EXAM_TYPES!=='undefined' && EXAM_TYPES.length){
+    const dyn = EXAM_TYPES
+      .filter(t=>!t.builtin)
+      .map(t=>({cat:t.name, kw: (typeof examTypeKwList==='function')?examTypeKwList(t.name):String(t.keywords||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean)}))
+      .filter(r=>r.kw.length);
+    if(dyn.length) rules = dyn;
+  }
   let best = null, bestScore = 0;
-  QG_CAT_RULES.forEach(rule=>{
+  rules.forEach(rule=>{
     let score = 0;
-    rule.kw.forEach(k=>{ const m = src.split(k).length - 1; if(m>0) score += m; });
+    rule.kw.forEach(k=>{ if(!k)return; const m = src.split(k).length - 1; if(m>0) score += m; });
     if(score > bestScore){ bestScore = score; best = rule.cat; }
   });
   if(best) return best;
   const fn = filename || '';
-  for(const rule of QG_CAT_RULES){
-    if(rule.kw.some(k=>fn.indexOf(k) >= 0)) return rule.cat;
+  for(const rule of rules){
+    if(rule.kw.some(k=>k && fn.indexOf(k) >= 0)) return rule.cat;
   }
   return '综合类';
 }
@@ -3329,6 +3744,10 @@ async function qgPreCat(files){
 }
 
 function qgKnownCats(){
+  // 优先列出云端配置的全部专业类型（含尚未出题的空类型），回退到现有类目
+  if(typeof EXAM_TYPES!=='undefined' && EXAM_TYPES.length){
+    return EXAM_TYPES.filter(t=>!t.builtin).map(t=>t.name);
+  }
   return customCatList();
 }
 
@@ -3421,6 +3840,7 @@ async function qgConfirmImport(){
   const rows = QG.fresh.map(it=>({
     qtype: it.qtype,
     level: 'common',
+    category: cat,
     stem: it.qtype==='blank' ? it.parts.filter(p=>p.k==='t').map(p=>p.v).join('') : it.stem,
     options: (it.qtype==='single'||it.qtype==='multiple') ? it.options : null,
     answer: it.qtype==='blank' ? it.blanks.join('；') : it.answer,
@@ -3537,7 +3957,9 @@ function libQuestionHtml(r, num){
 
 
 // 启动
-loadCustomQuestions();
+loadExamTypes()
+  .then(loadCustomQuestions)
+  .then(()=>{ if(!P && !E) render(); });   // 数据到齐后刷新，让专业入口与题量显示
 render();
 // 记住本机：普通员工静默拉云端进度，管理员恢复管理模式；都没登录过才弹登录框
 if(S.userId){
