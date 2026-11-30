@@ -115,6 +115,28 @@ select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8p
 .sheet button.wrong{background:#fdecea;color:var(--warn)}
 .score-big{font-size:56px;font-weight:700;text-align:center;color:var(--pri);margin:10px 0}
 
+/* 考试底部操作栏（固定于底部导航上方，拇指可达） */
+main.exam-mode{padding-bottom:96px}
+.exam-navbar{position:fixed;left:50%;transform:translateX(-50%);z-index:20;display:flex;gap:8px;
+  bottom:calc(58px + env(safe-area-inset-bottom));
+  width:min(calc(100vw - 24px),700px);background:#fff;
+  border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 -4px 18px rgba(0,0,0,.13)}
+.enav{flex:1;padding:14px 6px;border-radius:9px;font-weight:600;font-size:15px;background:#eef1f4;color:var(--txt)}
+.enav.next{background:var(--pri);color:#fff}
+.enav.submit{background:var(--warn);color:#fff}
+.enav.sheet-btn{flex:0 0 92px;background:var(--pri-bg);color:var(--pri)}
+.enav:disabled{opacity:.4;pointer-events:none}
+.enav.on{background:var(--pri);color:#fff}
+/* 考试题目与选项：大触控区、舒适行距 */
+.exam-qcard .q-stem{font-size:16px;line-height:1.75;margin:12px 0 16px}
+.exam-opts .opt{align-items:center;padding:13px 14px;margin-bottom:10px;min-height:54px;line-height:1.5}
+.exam-opts .opt .k{flex:0 0 28px;height:28px;font-size:14px}
+.exam-opts .opt:last-child{margin-bottom:2px}
+#sheetCard .sheet{grid-template-columns:repeat(6,1fr)}
+#sheetCard .sheet button{aspect-ratio:1;font-size:12px}
+#sheetCard .sheet-seg{margin-top:6px}
+#sheetCard .sheet-seg-t{font-size:12px;color:var(--mute);margin:10px 0 6px}
+
 /* 错藏/列表 */
 .list-item{padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px}
 .list-item:last-child{border-bottom:none}
@@ -769,13 +791,19 @@ document.querySelectorAll('#nav button').forEach(b=>{
 function render(){
   document.getElementById('hdrSub').textContent = JOB.name + ' · ' + levelName(S.level) + '题库';
   const main = document.getElementById('main');
+  main.classList.toggle('exam-mode', curTab==='exam' && !!E);
   if(curTab==='home') main.innerHTML = renderHome();
   else if(curTab==='practice') main.innerHTML = renderPractice();
   else if(curTab==='exam') main.innerHTML = renderExam();
   else if(curTab==='box') main.innerHTML = renderBox();
   else if(curTab==='me') main.innerHTML = renderMe();
   bindPageEvents();
-  main.scrollTop = 0;
+  const sheet = document.getElementById('sheetCard');
+  if(curTab==='exam' && E && E.sheetOpen && sheet){
+    const top = sheet.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - 8;
+    main.scrollTop = Math.max(0, top);
+  }
+  else main.scrollTop = 0;
 }
 
 // ---------- 首页 ----------
@@ -1091,7 +1119,8 @@ function renderExam(){
     return `
       <div class="card">
         <b>📝 模拟考试</b>
-        <div class="section-t">等级：${levelName(S.level)}（题库：单选${single} / 判断${judge} / 多选${multi}）</div>
+        <div class="section-t">等级：${levelName(S.level)}（题库：单选${single} / 多选${multi} / 判断${judge}）</div>
+        <div class="muted" style="margin:-2px 0 12px">出题顺序固定 单选 → 多选 → 判断，按 6:2:2 配比</div>
         <div style="margin-bottom:10px">
           <label class="muted">组卷题量</label>
           <select id="eCount">
@@ -1144,27 +1173,48 @@ function renderExam(){
       return `<div class="${cls}" data-eopt="${o.k}"><div class="k">${o.k}</div><div>${o.t}</div></div>`;
     }).join('');
   }
-  // 答题卡
-  const sheet = E.list.map((qq,i)=>{
+  // 答题卡：按题型分组，便于快速定位
+  const cell = (qq,i)=>{
     let cls='';
     if(i===E.idx) cls='on';
     else if(E.answers[qq.id]) cls='done';
     return `<button data-sheet="${i}" class="${cls}">${i+1}</button>`;
-  }).join('');
+  };
+  const segment = name => {
+    const idxs = E.list.map((qq,i)=>i).filter(i=>{
+      const t=E.list[i].type;
+      return name==='单'?t==='single':name==='多'?t==='multiple':t==='judge';
+    });
+    if(!idxs.length) return '';
+    return `<div class="sheet-seg"><div class="sheet-seg-t">${name==='单'?'单选题':name==='多'?'多选题':'判断题'} ${idxs[0]+1}-${idxs[idxs.length-1]+1}</div>
+      <div class="sheet">${idxs.map(i=>cell(E.list[i],i)).join('')}</div></div>`;
+  };
+  const sheet = segment('单')+segment('多')+segment('判');
+  const isFirst = E.idx===0, isLast = E.idx===E.list.length-1;
   return `
     <div class="exam-head">
-      <div>第 ${E.idx+1}/${E.list.length} 题</div>
+      <div>
+        <div style="font-weight:700;font-size:16px">第 ${E.idx+1}/${E.list.length} 题</div>
+        <div class="muted" style="font-size:12px;margin-top:1px">${typeLabel}</div>
+      </div>
       <div class="timer ${remain<300?'urgent':''}" id="timer">${mm}:${ss}</div>
     </div>
-    <div class="card">
+    <div class="card exam-qcard">
       <div><span class="q-type ${typeCls}">${typeLabel}</span><span class="tag">${q.sec_code}</span></div>
       <div class="q-stem">${q.stem}</div>
-      ${optsHtml}
+      <div class="exam-opts">${optsHtml}</div>
     </div>
-    <div class="card">
+    <div class="card" id="sheetCard" style="display:${E.sheetOpen?'block':'none'}">
       <b>答题卡</b>
-      <div class="sheet">${sheet}</div>
+      <div class="sheet-list">${sheet}</div>
       <button class="danger-btn" style="width:100%;margin-top:12px" id="btnSubmitExam">交卷</button>
+    </div>
+    <div class="exam-navbar">
+      <button class="enav prev" id="ePrev" ${isFirst?'disabled':''}>上一题</button>
+      <button class="enav sheet-btn ${E.sheetOpen?'on':''}" id="eToggleSheet">答题卡</button>
+      ${(isLast||E.sheetOpen)
+        ? '<button class="enav submit" id="eGoSubmit">交卷</button>'
+        : '<button class="enav next" id="eNext">下一题</button>'}
     </div>
   `;
 }
@@ -1447,20 +1497,22 @@ function startExam(){
   const mins = parseInt(document.getElementById('eMin').value);
   let pool = questionsForLevel(S.level).slice();
   shuffle(pool);
-  // 尽量按题型配比：单选50%，判断30%，多选20%
+  // 标准配比：单选60%、多选20%、判断20%，并按 单选→多选→判断 固定顺序
   const singles = pool.filter(q=>q.type==='single');
-  const judges = pool.filter(q=>q.type==='judge');
   const multis = pool.filter(q=>q.type==='multiple');
-  const nS = Math.round(count*0.5), nJ = Math.round(count*0.3), nM = Math.max(0, count-nS-nJ);
-  const list = [...singles.slice(0,nS), ...judges.slice(0,nJ), ...multis.slice(0,nM)];
-  // 池不够就从剩下的补
+  const judges = pool.filter(q=>q.type==='judge');
+  const nS = Math.round(count*0.6);
+  const nM = Math.round(count*0.2);
+  const nJ = count - nS - nM;
+  const list = [...singles.slice(0,nS), ...multis.slice(0,nM), ...judges.slice(0,nJ)];
+  // 某题型池不够时从剩余题补齐（各等级题量充足，一般不触发）
   if(list.length<count){
     const rest = pool.filter(q=>!list.includes(q));
     list.push(...rest.slice(0, count-list.length));
   }
-  shuffle(list);
+  // 保持题型分组顺序，不再整体打乱；同题型内已因 shuffle(pool) 随机
   E = {
-    list, idx:0, answers:{},
+    list, idx:0, answers:{}, sheetOpen:false,
     startAt: Math.floor(Date.now()/1000),
     endAt: Math.floor(Date.now()/1000) + mins*60,
     durationMin: mins
@@ -1479,6 +1531,8 @@ function startExam(){
 
 function bindExamEvents(){
   const q = E.list[E.idx];
+  const main = document.getElementById('main');
+  const goIdx = i => { E.idx = Math.max(0, Math.min(E.list.length-1, i)); E.sheetOpen=false; render(); };
   document.querySelectorAll('[data-eopt]').forEach(el=>{
     el.onclick = ()=>{
       const k = el.dataset.eopt;
@@ -1494,9 +1548,9 @@ function bindExamEvents(){
     };
   });
   document.querySelectorAll('[data-sheet]').forEach(el=>{
-    el.onclick = ()=>{ E.idx = parseInt(el.dataset.sheet); render(); };
+    el.onclick = ()=>{ goIdx(parseInt(el.dataset.sheet)); };
   });
-  document.getElementById('btnSubmitExam').onclick = ()=>{
+  const openSubmitModal = ()=>{
     const unAnswered = E.list.length - Object.keys(E.answers).length;
     openModal(`
       <h3>确认交卷？</h3>
@@ -1512,6 +1566,17 @@ function bindExamEvents(){
     `);
     document.getElementById('btnConfirmSubmit').onclick = ()=>{ closeModal(); submitExam(); };
   };
+  document.getElementById('btnSubmitExam').onclick = openSubmitModal;
+  const ePrev=document.getElementById('ePrev');
+  if(ePrev)ePrev.onclick=()=>goIdx(E.idx-1);
+  const eNext=document.getElementById('eNext');
+  if(eNext)eNext.onclick=()=>goIdx(E.idx+1);
+  const eGoSubmit=document.getElementById('eGoSubmit');
+  if(eGoSubmit)eGoSubmit.onclick=openSubmitModal;
+  const eToggle=document.getElementById('eToggleSheet');
+  if(eToggle){
+    eToggle.onclick=()=>{ E.sheetOpen = !E.sheetOpen; render(); };
+  }
 }
 
 function submitExam(){
@@ -1545,6 +1610,7 @@ function submitExam(){
     }).catch(e=>console.warn('exam save fail', e));
   }
   E = null;
+  render();
   openModal(`
     <h3>考试完成</h3>
     <div class="score-big">${score}分</div>
