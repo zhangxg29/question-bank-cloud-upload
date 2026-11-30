@@ -6,6 +6,8 @@
 题库原始/
 # Word 提取中间产物与临时调试脚本
 _dump/
+_ocr/
+_ocrpkg/
 _*.py
 _*.txt
 _*.js
@@ -14,3 +16,9 @@ parse_new.py
 rebuild.py
 refine.py
 *.bak.js
+# 版式预览样本与临时测试页
+*.bak.html
+_*.html
+deploy/_*.html
+deploy/_test/
+*.pdf
