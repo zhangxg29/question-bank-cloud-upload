@@ -3383,8 +3383,51 @@ async function qgExtract(file, onProgress, opts){
 }
 
 /* xlsx：解 zip 里的 sharedStrings + 各 sheet，按行拼文本 */
+/* 按需加载解析引擎（线上版瘦身不内联 PDF/Zip，离线单文件已内联时自动跳过下载） */
+window.__wkScriptPromises = window.__wkScriptPromises || {};
+function wkLoadScriptOnce(src){
+  if(window.__wkScriptPromises[src]) return window.__wkScriptPromises[src];
+  window.__wkScriptPromises[src] = new Promise(function(resolve, reject){
+    var s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = function(){ resolve(true); };
+    s.onerror = function(){ reject(new Error('组件加载失败，请检查网络后重试')); };
+    (document.head || document.body).appendChild(s);
+  });
+  return window.__wkScriptPromises[src];
+}
+async function ensureJsZip(){
+  if(typeof JSZip !== 'undefined') return;
+  await wkLoadScriptOnce('assets/jszip.min.js');
+}
+async function ensurePdfEngine(){
+  if(typeof pdfjsLib === 'undefined'){
+    await wkLoadScriptOnce('assets/pdf.min.js');
+  }
+  if(!QG_PDF_READY){
+    var el = document.getElementById('pdfWorkerCode');
+    if(!el || !(el.textContent || '').trim()){
+      var r = await fetch('assets/pdf.worker.min.js');
+      if(!r.ok) throw new Error('PDF 引擎下载失败，请稍后重试');
+      var code = await r.text();
+      if(!el){
+        el = document.createElement('script');
+        el.id = 'pdfWorkerCode';
+        el.type = 'text/plain';
+        (document.head || document.body).appendChild(el);
+      }
+      el.textContent = code;
+    }
+    qgInitPdfWorker();
+  }
+}
+window.ensureJsZip = ensureJsZip;
+window.ensurePdfEngine = ensurePdfEngine;
+
 async function qgXlsxText(buf){
-  const zip = await JSZip.loadAsync(buf);
+await ensureJsZip();
+const zip = await JSZip.loadAsync(buf);
   let shared = [];
   const ss = zip.file('xl/sharedStrings.xml');
   if(ss){
@@ -3495,7 +3538,7 @@ function qgOcrLines(res){
 }
 
 async function qgPdfText(buf, onProgress, opts){
-  qgInitPdfWorker();
+await ensurePdfEngine();
   const doc = await pdfjsLib.getDocument({data:new Uint8Array(buf), useSystemFonts:true}).promise;
   const np = doc.numPages;
   const out = [];
