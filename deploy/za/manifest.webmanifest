@@ -1,0 +1,16 @@
+{
+  "name": "注安一穿四刷题智能体（其他安全）",
+  "short_name": "注安一穿四",
+  "description": "2027中级注册安全工程师·其他安全：上7休7倒班作战舱、错题记忆曲线、案例采分点与2027新法防坑",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f5fa",
+  "theme_color": "#f2f5fa",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

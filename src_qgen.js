@@ -732,12 +732,15 @@ async function qgGenerate(quota, onLog){
 }
 
 /* ---------------- 6. 面板 UI ---------------- */
-function openQgenPanel(presetCat){
+function openQgenPanel(presetCat, opts){
+  opts = opts || {};
+  if((presetCat === '注册安全工程师' || opts.fromZa) && !canManageZaBank()){ toast('注安资料生题仅题库管理员开放'); return; }
   const main = document.getElementById('main');
   const cats = qgKnownCats();
   QG.presetCat = presetCat || null;
+  QG.fromZa = !!opts.fromZa;
   const isUpdate = !!presetCat;
-  const headTitle = isUpdate ? ('♻️ 更新题库：' + esc(presetCat)) : '📑 资料生题';
+  const headTitle = QG.fromZa ? ('🧠 注安资料生题（目标：' + esc(presetCat || '注册安全工程师') + '）') : (isUpdate ? ('♻️ 更新题库：' + esc(presetCat)) : '📑 资料生题');
   const catLabel = isUpdate ? '更新目标类目（已锁定，重复题自动跳过，只增不删）' : '题库类目（选文件后自动识别，可手动修改；新类目自动建库）';
   const catInput = isUpdate
     ? `<input id="qgCat" value="${esc(presetCat)}" readonly style="flex:1;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#f2f6f6;color:#555">`
@@ -748,7 +751,7 @@ function openQgenPanel(presetCat){
   <div class="card">
     <div class="row"><div><b>${headTitle}</b>
       <div class="muted" style="margin-top:2px">上传 Word / Excel / PDF / TXT，自动抽取知识点生成题库</div></div>
-      <button class="sec-btn" id="qgBack">返回</button></div>
+      <button class="${QG.fromZa?'pri-btn':'sec-btn'}" id="qgBack" ${QG.fromZa?'style="width:auto;margin-top:0;font-weight:800;padding:10px 14px;font-size:14px;white-space:nowrap;flex-shrink:0"':''}>${QG.fromZa?'‹ 返回注安专区':'返回'}</button></div>
   </div>
   <div class="card">
     <label class="muted">资料文件（可多选）</label>
@@ -775,7 +778,7 @@ function openQgenPanel(presetCat){
   <button class="pri-btn" id="qgRun">${isUpdate?'♻️ 检索并增量更新':'🧠 一键检索并生成'}</button>
   <div id="qgResult"></div>`;
 
-  document.getElementById('qgBack').onclick = ()=>{ isUpdate ? openMyLibrary() : showAdminPanel(); };
+  document.getElementById('qgBack').onclick = ()=>{ if(QG.fromZa) openZaZone(); else (isUpdate ? openMyLibrary() : showAdminPanel()); };
   document.getElementById('qgFile').onchange = async e=>{
     QG.files = Array.prototype.slice.call(e.target.files);
     document.getElementById('qgFileList').innerHTML = QG.files.map(f=>
@@ -852,6 +855,7 @@ function qgKnownCats(){
 
 async function qgRunFromPanel(){
   let cat = document.getElementById('qgCat').value.trim();
+  if(cat === '注册安全工程师' && !canManageZaBank()){ toast('注册安全工程师题库仅管理员可生题'); return; }
   if(!QG.files.length){ toast('请先选择资料文件'); return; }
   // 数量锁死 ∞：四类全部按资料最大化
   const quota = {
@@ -933,6 +937,7 @@ function renderQgenResult(){
 async function qgConfirmImport(){
   const btn = document.getElementById('qgImport');
   const cat = QG.cat;
+  if(cat === '注册安全工程师' && !canManageZaBank()){ toast('注册安全工程师题库仅管理员可导入'); return; }
   const srcName = QG.files.map(f=>f.name).join('、').slice(0,80);
   // 分类写进 source_file 前缀，不依赖数据库新增列；不挂技能等级
   const srcTag = '【' + cat + '】' + srcName;
@@ -955,7 +960,12 @@ async function qgConfirmImport(){
     }
     mergeCustomRows(inserted);
     toast('已入库 ' + inserted.length + ' 题，分类「' + cat + '」');
-    QG.presetCat ? openMyLibrary() : openQgenPanel();
+    if(QG.fromZa){
+      openZaZone();
+      setTimeout(function(){ toast('资料生成的新题已入库并同步进注安专区！'); }, 900);
+    }else{
+      QG.presetCat ? openMyLibrary() : openQgenPanel();
+    }
   }catch(e){
     btn.disabled = false; btn.textContent = '确认入库';
     toast('入库失败：' + e.message);
@@ -1047,7 +1057,7 @@ function libQuestionHtml(r, num){
   }
   return `<div class="card lib-q">
     <div class="row"><span class="q-type">${tname}</span>
-      <button class="danger-btn lib-del" data-id="${r.id}" data-qtype="${r.qtype}" style="padding:4px 12px">删除</button>
+      ${(typeof catFromRow==='function' && catFromRow(r) === '注册安全工程师' && !canManageZaBank()) ? '' : '<button class="danger-btn lib-del" data-id="' + r.id + '" data-qtype="' + r.qtype + '" style="padding:4px 12px">删除</button>'}
     </div>
     <div class="lib-body">${body}</div>
     <div class="muted" style="font-size:11px;margin-top:6px">来源：${esc(r.source_file||'')}</div>

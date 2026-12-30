@@ -8,6 +8,21 @@ pdfjs = open(os.path.join(base, 'vendor', 'pdf.min.js'), encoding='utf-8').read(
 worker = open(os.path.join(base, 'vendor', 'pdf.worker.min.js'), encoding='utf-8').read()
 qgen = open(os.path.join(base, 'src_qgen.js'), encoding='utf-8').read()
 
+# 动态计算注安专区内置题量（客观题按1题计、案例按小问计），自动同步外层入口副标题题数
+za_builtin_cnt = 227
+za_html_path = os.path.join(base, 'za-app', 'index.html')
+if os.path.isfile(za_html_path):
+    try:
+        zh = open(za_html_path, encoding='utf-8').read()
+        raw_json = zh.split('var DATA = ', 1)[1].split(';\nvar SYSTEM_PROMPT', 1)[0].strip()
+        if raw_json.endswith(';'): raw_json = raw_json[:-1]
+        zdata = json.loads(raw_json)
+        za_builtin_cnt = sum(len(q['subs']) if q.get('type') == 'case' else 1 for q in zdata.get('questions', []))
+        print('注安专区内置题量(我考口径): %d 题' % za_builtin_cnt)
+    except Exception as e:
+        print('读取注安内置题量失败，回退 227:', e)
+tpl = tpl.replace('__ZA_BUILTIN_WK_COUNT__', str(za_builtin_cnt))
+
 # worker 以 JSON 字符串安全内联（避免 </script> 截断）
 worker_safe = worker.replace('</script', '<\\/script')
 
@@ -42,5 +57,14 @@ shutil.copytree(ocr_src, ocr_dst)
 ocr_standalone = os.path.join(base, 'ocr-assets')
 if os.path.isdir(ocr_standalone): shutil.rmtree(ocr_standalone)
 shutil.copytree(ocr_src, ocr_standalone)
+
+# 注安一穿四专区（/za/ 同源子应用，独立 Service Worker 与离线缓存）
+za_src = os.path.join(base, 'za-app')
+if os.path.isdir(za_src):
+    za_dst = os.path.join(deploy_dir, 'za')
+    if os.path.isdir(za_dst):
+        shutil.rmtree(za_dst)
+    shutil.copytree(za_src, za_dst)
+    print('已复制注安专区 za-app -> deploy/za（%d 个文件）' % len(os.listdir(za_dst)))
 
 print('构建完成: deploy/index.html, 大小 %.1f KB' % (os.path.getsize(os.path.join(deploy_dir, 'index.html')) / 1024))

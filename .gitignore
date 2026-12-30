@@ -3,6 +3,8 @@
 # PWA 桌面图标必须发布，放行图标目录
 !pwa/*.png
 !deploy/*.png
+!za-app/*.png
+!deploy/za/*.png
 题库原始/
 # Word 提取中间产物与临时调试脚本
 _dump/

@@ -43,6 +43,11 @@ main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:smooth;padding:12px 14px 
 nav{flex:0 0 auto;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;padding:8px 0 10px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mute)}
 nav button.on{color:var(--pri);font-weight:600}
+/* 注安一穿四专区：进入时全屏接管（收起我考顶栏底栏，避免双导航叠加；z-index低于登录弹窗50与toast99） */
+body.za-active #app{max-width:none;box-shadow:none}
+body.za-active header,body.za-active nav{display:none !important}
+body.za-active main{padding:0 !important;overflow:hidden !important}
+body.za-active #zaFrame{position:fixed;left:0;right:0;top:0;bottom:0;width:100%;height:100%;height:100dvh;border:0;display:block;z-index:20;background:#f2f5fa}
 nav button .ic{font-size:20px;line-height:1}
 
 /* 通用卡片 */
@@ -492,17 +497,28 @@ async function cloudPull(userId){
     const [pg, fav, exams] = await Promise.all([
       sbFetch('user_progress?user_id=eq.'+userId+'&select=question_id,done,correct,updated_at'),
       sbFetch('user_favorites?user_id=eq.'+userId+'&select=question_id'),
-      sbFetch('exam_records?user_id=eq.'+userId+'&order=created_at.desc')
+      // 成绩拉取独立容错：即使云端暂时不可用，也不影响做题进度/收藏的同步
+      sbFetch('exam_scores?user_id=eq.'+userId+'&order=created_at.desc').catch(()=>null)
     ]);
     S.progress = {};
     pg.forEach(r=>{
       S.progress[r.question_id] = { done:r.done, correct:r.correct, ts:new Date(r.updated_at).getTime() };
     });
     S.fav = fav.map(r=>r.question_id);
-    S.exams = exams.map(r=>({
-      date: r.created_at, level: r.level, score: r.score,
-      totalCount: r.total_count, rightCount: r.right_count, durationSec: r.duration_sec
-    }));
+    if(exams){
+      // 合并云端与本机成绩并按时间升序，避免登录时覆盖掉本机历史
+      const merged = exams.map(r=>({
+        date: r.created_at, level: r.level, score: r.score,
+        totalCount: r.total_count, rightCount: r.right_count, durationSec: r.duration_sec
+      })).concat(S.exams || []);
+      const seen = new Set(), uniq = [];
+      merged.forEach(e=>{
+        const k = String(e.date||'')+'|'+e.score+'|'+e.totalCount;
+        if(!seen.has(k)){ seen.add(k); uniq.push(e); }
+      });
+      uniq.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+      S.exams = uniq;
+    }
     cloudOK = true;
     saveState();
     render();
@@ -566,11 +582,19 @@ function showLogin(){
       closeModal();
       toast('管理员模式已开启');
       showAdminPanel();
+      var pzaA = false;
+      try{ pzaA = sessionStorage.getItem('wk_pending_za') === '1'; sessionStorage.removeItem('wk_pending_za'); }catch(e){}
+      if(pzaA){ openZaZone(); }
       return;
     }
     isAdmin = false;
     const ok = await cloudLogin(n);
-    if(ok){ closeModal(); toast('欢迎，'+n); render(); }
+    if(ok){
+      closeModal(); toast('欢迎，'+n); render();
+      var pza = false;
+      try{ pza = sessionStorage.getItem('wk_pending_za') === '1'; sessionStorage.removeItem('wk_pending_za'); }catch(e){}
+      if(pza){ openZaZone(); }
+    }
   };
   nameInput.addEventListener('keydown', e=>{
     if(e.key==='Enter') document.getElementById('btnDoLogin').click();
@@ -587,7 +611,7 @@ async function showAdminPanel(){
     const [users, prog, exams] = await Promise.all([
       sbFetch('app_users?select=*&order=created_at.desc'),
       sbFetch('user_progress?select=user_id,done,correct'),
-      sbFetch('exam_records?select=*&order=created_at.desc')
+      sbFetch('exam_scores?select=*&order=created_at.desc').catch(()=>[])
     ]);
     const userMap = {};
     users.forEach(u=>{
@@ -833,8 +857,10 @@ function statForLevel(lvl){
 
 // ============== 路由 ==============
 let curTab = 'home';
+let zaMode = false; // 注安一穿四专区模式（全屏嵌入 za/index.html）
 document.querySelectorAll('#nav button').forEach(b=>{
   b.addEventListener('click', ()=>{
+    zaMode = false;
     document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
     b.classList.add('on');
     curTab = b.dataset.tab;
@@ -844,6 +870,14 @@ document.querySelectorAll('#nav button').forEach(b=>{
 
 // ============== 页面渲染 ==============
 function render(){
+  const main0 = document.getElementById('main');
+  document.body.classList.toggle('za-active', !!zaMode);
+  if(zaMode){
+    document.getElementById('hdrSub').textContent = '注安一穿四备考专区 · 其他安全（2027）';
+    main0.classList.remove('exam-mode');
+    renderZaHost();
+    return;
+  }
   document.getElementById('hdrSub').textContent = JOB.name + ' · ' + levelName(S.level) + '题库';
   const main = document.getElementById('main');
   main.classList.toggle('exam-mode', curTab==='exam' && !!E);
@@ -936,6 +970,7 @@ function normCustomQ(r){
   return Object.assign({}, r, {type:r.qtype, id:'c'+r.id, sec_code:r.cat||'', sec_name:r.cat||''});
 }
 function goHome(){
+  zaMode = false;
   curTab='home';
   document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
   document.querySelector('[data-tab=home]').classList.add('on');
@@ -943,6 +978,7 @@ function goHome(){
 }
 /* 板块浏览页：列出某板块下全部类型，再进入具体专业 */
 function openGroup(grp){
+  zaMode = false;
   const g=groupDef(grp);
   const list=examTypesByGroup(grp);
   curTab='practice'; P=null;
@@ -958,10 +994,11 @@ function openGroup(grp){
     </div>
     <div class="card">
       ${list.length?`<div class="prof-grid">
-        ${list.map(t=>`<button class="prof-chip" data-grp-prof="${esc(t.name)}">
+        ${list.map(t=>`<button class="prof-chip" data-grp-prof="${esc(t.name)}" ${t.name==='注册安全工程师'?'style="grid-column:1/-1;border:1.5px solid #ea580c;background:#fff7ed;padding:16px 14px"':''}>
           <span style="font-size:22px">${t.icon}</span>
           <span style="font-weight:600">${esc(t.name)}</span>
-          <span class="muted" style="font-size:11px">${t.builtin?'技能等级':customCatTotal(t.name)+' 题'}</span>
+          <span class="muted" style="font-size:11px">${t.builtin?'技能等级':(t.name==='注册安全工程师'?'一穿四专区 · '+Math.max(6733,customCatTotal('注册安全工程师'))+' 题':customCatTotal(t.name)+' 题')}</span>
+          ${t.name==='注册安全工程师'?'<span style="font-size:11px;color:#ea580c;font-weight:700">🔥 2027其他安全 · 支持资料生题扩库 ›</span>':''}
         </button>`).join('')}
       </div>`:'<div class="empty">该板块暂无类型，可在管理员“专业类型管理”中新建</div>'}
     </div>`;
@@ -971,13 +1008,206 @@ function openGroup(grp){
   });
 }
 
-function openProfessional(cat){
+/* ===== 注册安全工程师（其他安全）一穿四专区 ===== */
+// 退出专区或切换员工时：先移除 iframe 的 id 并移出 main 到后台暂存区，让它用“自己加载时的员工身份与存储键”把最后未传的进度同步完再销毁
+function cleanupZaFrameAsync(f){
+  if(!f) return;
+  try{ f.removeAttribute('id'); }catch(e){}
+  try{ if(f.contentWindow && typeof f.contentWindow.saveNow==='function') f.contentWindow.saveNow(); }catch(e){}
+  let needAsync = false;
+  try{
+    const win = f.contentWindow;
+    if(win && typeof win.syncNow === 'function' && typeof win.isSyncConfigured === 'function' && win.isSyncConfigured()){
+      needAsync = true;
+      Promise.resolve(win.syncNow('auto')).then(function(){
+        try{ if(f.parentNode) f.parentNode.removeChild(f); }catch(e){}
+      });
+    }
+  }catch(e){}
+  if(needAsync){
+    try{
+      let gy = document.getElementById('zaGraveyard');
+      if(!gy){
+        gy = document.createElement('div');
+        gy.id = 'zaGraveyard';
+        gy.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+        document.body.appendChild(gy);
+      }
+      gy.appendChild(f);
+    }catch(e){}
+    setTimeout(function(){ try{ if(f.parentNode) f.parentNode.removeChild(f); }catch(e){} }, 10000);
+  } else {
+    try{ if(f.parentNode) f.parentNode.removeChild(f); }catch(e){}
+  }
+}
+function renderZaHost(){
+  const main = document.getElementById('main');
+  const curUid = S.userId ? String(S.userId) : (S.admin ? '__admin__' : '');
+  let f = document.getElementById('zaFrame');
+  const loadedUid = f ? (f.getAttribute('data-wk-uid') || '') : '';
+  // 关键多用户保护：iframe 不存在、父容器变了、或外层切换了登录员工 -> 强制重建 iframe 并按员工身份传参
+  if(!f || f.parentNode !== main || loadedUid !== curUid){
+    cleanupZaFrameAsync(f);
+    main.innerHTML = '';
+    f = document.createElement('iframe');
+    f.id = 'zaFrame';
+    f.setAttribute('data-wk-uid', curUid);
+    const qs = curUid ? ('&wk_uid=' + encodeURIComponent(curUid) + '&wk_name=' + encodeURIComponent(S.name || (S.admin ? '管理员' : ''))) : '';
+    f.src = './za/index.html?embed=1' + qs;
+    f.title = '注安一穿四刷题专区';
+    f.setAttribute('allow', 'clipboard-write');
+    main.appendChild(f);
+  }
+}
+function openZaZone(){
+  // 未登录的游客必须先通过外层「员工姓名」登录，才能进入注安专区（与“我考”其他分类规则一致）
+  if(!S.userId && !S.admin){
+    try{ sessionStorage.setItem('wk_pending_za', '1'); }catch(e){}
+    if(typeof showLogin === 'function') showLogin();
+    toast('请先输入员工姓名登录后再进入注安专区');
+    return;
+  }
+  const f0 = document.getElementById('zaFrame');
+  if(f0){ try{ if(f0.contentWindow && typeof f0.contentWindow.saveNow==='function') f0.contentWindow.saveNow(); }catch(e){} }
+  zaMode = true; P = null; E = null; curTab = 'practice';
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+  const navP = document.querySelector('[data-tab=practice]'); if(navP) navP.classList.add('on');
+  render();
+}
+function closeZaZone(){
+  const f = document.getElementById('zaFrame');
+  cleanupZaFrameAsync(f);
+  zaMode = false;
+  document.body.classList.remove('za-active');
+  curTab = 'home'; P = null;
+  openGroup('cert');
+}
+
+// 注安全屏专区键盘快捷键转发：焦点不在 iframe 内时（即使残留外层隐藏 input 焦点），按 A~E/Enter/方向键也能直接刷题
+document.addEventListener('keydown', function(e){
+  if(!zaMode || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(e.key !== 'Enter' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && !/^[a-eA-E]$/.test(e.key)) return;
+  const f = document.getElementById('zaFrame');
+  if(!f || !f.contentDocument) return;
+  try{
+    const ev2 = new KeyboardEvent('keydown', { key: e.key, code: e.code, bubbles: true, cancelable: true });
+    f.contentDocument.dispatchEvent(ev2);
+    e.preventDefault();
+  }catch(err){}
+});
+window.addEventListener('message', function(e){
+  if(e && e.data && e.data.type === 'wokao-za-back') closeZaZone();
+  if(e && e.data && e.data.type === 'wokao-za-classic') openZaClassicFromZone();
+  if(e && e.data && e.data.type === 'wokao-za-material') openZaMaterialBridge(e.data.kind);
+});
+// 注安题库资料生题/导入/删除权限：仅你本人（张秀国、zxg）与管理员（滨州管道）可操作；所有题目全员可看可刷
+function canManageZaBank(){
+  if(typeof S !== 'undefined' && S){
+    if(S.admin) return true;
+    const n = String(S.name || '').trim();
+    return n === '张秀国' || n === 'zxg';
+  }
+  return false;
+}
+function openZaClassicFromZone(){
+  const f = document.getElementById('zaFrame');
+  if(f){ cleanupZaFrameAsync(f); }
+  zaMode = false;
+  document.body.classList.remove('za-active');
+  openProfessional('注册安全工程师', true);
+}
+
+// 资料解析成题：从注安专区跳入「我考」本地生题 / Word题库扫描面板（仅你本人与管理员可用）
+function openZaMaterialBridge(kind){
+  if(!canManageZaBank()){
+    toast('注安资料生题与题库导入仅管理员开放，所有题目你都可以直接刷题');
+    return;
+  }
+  const f = document.getElementById('zaFrame');
+  if(f){
+    cleanupZaFrameAsync(f);
+  }
+  zaMode = false;
+  document.body.classList.remove('za-active');
+  curTab = 'practice'; P = null; E = null;
+  if(kind === 'word'){
+    openUploadPanel('注册安全工程师', { fromZa: true });
+  } else {
+    openQgenPanel('注册安全工程师', { fromZa: true });
+  }
+  window.scrollTo(0, 0);
+}
+
+// 把「我考」custom_questions 中用户自行上传解析到「注册安全工程师」的新客观题（单选/多选/判断）
+// 幂等转换为注安专区可刷的 customQ 结构（跳过内置227母题；填空/简答保留在我考经典模式）
+function getZaExtraCustomRowsForSub(){
+  const out = [];
+  if(typeof customRows !== 'function') return out;
+  const CAT = '注册安全工程师';
+  const types = ['single', 'multiple', 'judge'];
+  types.forEach(t => {
+    const rows = customRows(CAT, t) || [];
+    rows.forEach(r => {
+      if(!r || r.id == null) return;
+      const srcFile = String(r.source_file || '');
+      if(srcFile.indexOf('注安一穿四内置题库') >= 0 || srcFile.indexOf('注安一穿四案例采分库') >= 0) return;
+      const stem = String(r.stem || '').replace(/\s+/g, ' ').trim();
+      const ansLetters = String(r.answer || '').toUpperCase().replace(/[^A-Z]/g, '').split('').sort().join('');
+      let q = '', type = 'single', score = 1, opts = [], ans = ansLetters;
+      if(t === 'single' || t === 'multiple'){
+        opts = (Array.isArray(r.options) ? r.options : []).map(o => String((o && (o.t != null ? o.t : (o.text != null ? o.text : o))) || '').trim()).filter(Boolean);
+        if(opts.length < 2 || !ans) return;
+        q = stem; type = (t === 'multiple' || ans.length >= 2) ? 'multi' : 'single';
+        score = type === 'multi' ? 2 : 1;
+      } else if(t === 'judge'){
+        q = stem + '（判断正误）';
+        opts = ['正确', '错误'];
+        const raw = String(r.answer || '').trim();
+        ans = (/^(√|对|正确|T|TRUE|A)$/i.test(raw)) ? 'A' : (/^(×|错|错误|F|FALSE|B)$/i.test(raw) ? 'B' : (ansLetters === 'A' || ansLetters === 'B' ? ansLetters : 'A'));
+        type = 'single'; score = 1;
+      }
+      if(!q) return;
+      let subj = 'other';
+      if(/安全法|刑法|处罚|条例|法规|许可|法律|消防法|职业病防治法|劳动法/.test(q)) subj = 'law';
+      else if(/责任制|风险|隐患|应急|管理|事故等级|教育|培训|标准化/.test(q)) subj = 'mgmt';
+      else if(/机械|电气|防爆|静电|锅炉|压力容器|压力管道|起重|漏电|绝缘/.test(q)) subj = 'tech';
+      out.push({
+        id: 'WKC_' + r.id,
+        s: subj,
+        type: type,
+        ch: '资料解析 · ' + (srcFile.replace(/^【[^】]*】/, '').slice(0, 24) || '上传资料'),
+        tags: ['资料解析'],
+        score: score,
+        q: q,
+        opts: opts,
+        ans: ans,
+        lawRef: '',
+        exp: '来源：' + (srcFile || '我考资料解析上传'),
+        point: '',
+        trap: '',
+        src: 'wokao_qg'
+      });
+    });
+  });
+  return out;
+}
+
+function openProfessional(cat, forceClassic){
   const t = examTypeByName(cat);
   if(t && t.builtin){
+    zaMode = false;
     goHome();
     setTimeout(()=>{const g=document.getElementById('levelGrid');if(g)g.scrollIntoView({behavior:'smooth'});},120);
     return;
   }
+  if(cat === '注册安全工程师' && !forceClassic){
+    openZaZone();
+    return;
+  }
+  zaMode = false;
+  curTab = 'home';
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+  const hb2 = document.querySelector('[data-tab=home]'); if(hb2) hb2.classList.add('on');
   const main=document.getElementById('main');
   const total=customCatTotal(cat);
   const isSkill = t && t.grp==='skill';
@@ -997,8 +1227,8 @@ function openProfessional(cat){
   main.innerHTML=`
     <div class="card">
       <div class="row">
-        <div><b>${t?t.icon:'📚'} ${esc(cat)}</b><div class="muted" style="margin-top:2px">共 ${total} 题${isSkill?' · 按等级区分':''}</div></div>
-        <button class="sec-btn" id="profBack">返回首页</button>
+        <div><b>${t?t.icon:'📚'} ${esc(cat)}</b><div class="muted" style="margin-top:2px">共 ${total} 题${isSkill?' · 按等级区分':''}${cat==='注册安全工程师'?' · 经典列表模式':''}</div></div>
+        ${cat==='注册安全工程师'?'<div style="display:flex;flex-direction:column;gap:8px;align-items:stretch"><button class="pri-btn" id="profBack" style="margin:0;padding:12px 16px;font-size:16px;font-weight:800">‹ 返回注安专区</button>'+(canManageZaBank()?'<button class="sec-btn" id="profZaGen" style="margin:0;font-weight:700">📂 资料生题 / 导入Word题库</button>':'')+'</div>':'<button class="sec-btn" id="profBack">返回首页</button>'}
       </div>
       <div class="lib-badges" style="margin-top:8px">${badges}</div>
     </div>
@@ -1035,7 +1265,9 @@ function openProfessional(cat){
       <button class="sec-btn" id="profView" style="width:100%;margin-top:8px">查看全部题目</button>
     </div>
   `;
-  document.getElementById('profBack').onclick=goHome;
+  document.getElementById('profBack').onclick = cat==='注册安全工程师' ? function(){ openZaZone(); } : goHome;
+  const pzg = document.getElementById('profZaGen');
+  if(pzg) pzg.onclick = function(){ openZaMaterialBridge('qg'); };
   document.getElementById('profStart').onclick=()=>{
     if(!requireLogin())return;
     const ty=document.getElementById('profType').value;
@@ -1657,9 +1889,9 @@ function submitExam(){
     durationSec: Math.floor(Date.now()/1000) - E.startAt
   };
   S.exams.push(rec); saveState();
-  // 同步到云端考试成绩表
+  // 同步到云端考试成绩表（exam_scores 与 app_users 数字 id 对齐；失败不影响本机成绩）
   if(S.userId){
-    sbFetch('exam_records', 'POST', {
+    sbFetch('exam_scores', 'POST', {
       user_id: S.userId, level: rec.level, score: rec.score,
       total_count: rec.totalCount, right_count: rec.rightCount, duration_sec: rec.durationSec
     }).catch(e=>console.warn('exam save fail', e));
@@ -2684,13 +2916,18 @@ function normKey(s){ return String(s).replace(/[\s，。.；;、（）()？?！!
 
 // ---- 管理员上传界面 ----
 let UP={items:[],files:[]};
-function openUploadPanel(){
+function openUploadPanel(presetCat, opts){
+  opts = opts || {};
+  if((opts.fromZa || presetCat === '注册安全工程师') && !canManageZaBank()){ toast('注安题库导入仅管理员开放'); return; }
+  const isZa = !!(opts.fromZa || presetCat === '注册安全工程师');
+  UP.fromZa = isZa;
+  UP.presetCat = presetCat || (isZa ? '注册安全工程师' : '');
   const main=document.getElementById('main');
   main.innerHTML = `
   <div class="card">
-    <div class="row"><div><b>📤 上传题库</b>
-      <div class="muted" style="margin-top:2px">上传 Word，程序自动扫描题目并归类，入库后全部门可刷</div></div>
-      <button class="sec-btn" id="upBack">返回</button>
+    <div class="row"><div><b>${isZa?'📤 上传注安 Word 题库（提取现成题目）':'📤 上传题库'}</b>
+      <div class="muted" style="margin-top:2px">${isZa?'文档里已经是带选项/答案的题目时用这个；自动切分识别并去重，目标分类默认「注册安全工程师」':'上传 Word，程序自动扫描题目并归类，入库后全部门可刷'}</div></div>
+      <button class="${isZa?'pri-btn':'sec-btn'}" id="upBack" style="${isZa?'width:auto;margin-top:0;font-weight:800;padding:10px 14px;font-size:14px;white-space:nowrap;flex-shrink:0':''}">${isZa?'‹ 返回注安专区':'返回'}</button>
     </div>
   </div>
   <div class="card">
@@ -2722,7 +2959,7 @@ function openUploadPanel(){
     <datalist id="upLevelList"></datalist>
   </div>
   <div id="upResult"></div>`;
-  document.getElementById('upBack').onclick=()=>showAdminPanel();
+  document.getElementById('upBack').onclick = isZa ? function(){ openZaZone(); } : function(){ showAdminPanel(); };
   document.getElementById('upFile').onchange=handleUpFile;
   const refreshUpLevels=()=>{
     const cv=document.getElementById('upCat').value;
@@ -2737,6 +2974,10 @@ function openUploadPanel(){
     document.getElementById('upLevelList').innerHTML=names.map(l=>`<option value="${esc(levelName(l))}">`).join('');
   };
   document.getElementById('upCat').onchange=refreshUpLevels;
+  if(UP.presetCat){
+    const sel = document.getElementById('upCat');
+    if(Array.prototype.some.call(sel.options, o=>o.value===UP.presetCat)) sel.value = UP.presetCat;
+  }
   refreshUpLevels();
 }
 async function handleUpFile(){
@@ -2813,6 +3054,7 @@ async function confirmImport(){
   let level=document.getElementById('upLevel').value.trim();
   if(!level || level==='公共基础') level='common';
   const cat=document.getElementById('upCat').value;
+  if(cat==='注册安全工程师' && !canManageZaBank()){ toast('注册安全工程师题库仅管理员可导入'); return; }
   const rows=UP.fresh.map(it=>{
     let src=it._src || (UP.files&&UP.files[0]) || '';
     // 指定专业类型时写入 category，并确保来源带【类型】前缀
@@ -2839,7 +3081,12 @@ async function confirmImport(){
     }
     mergeCustomRows(inserted);
     toast('已导入 '+inserted.length+' 题');
-    openUploadPanel();
+    if(UP.fromZa){
+      openZaZone();
+      setTimeout(function(){ toast('已导入并同步到注安专区！'); }, 900);
+    } else {
+      openUploadPanel();
+    }
   }catch(e){
     btn.disabled=false; btn.textContent='确认导入';
     toast('导入失败：'+e.message);
@@ -2884,12 +3131,15 @@ function customAddRow(r){
   const cat = catFromRow(r);
   if(!CUSTOM_TYPES.includes(r.qtype)) return null;
   const row = Object.assign({}, r, {cat:cat});
+  // 幂等去重：重复拉取云端题库或重复合并时，同一 id 不重复入列
+  const bucket = customEnsureCat(cat)[r.qtype];
+  if(row.id != null && bucket.some(x => x && String(x.id) === String(row.id))) return null;
   // 填空补 blanks/n，兼容组卷渲染
   if(row.qtype==='blank' && row.parts){
     row.blanks = String(row.answer||'').split('；').filter(Boolean);
     row.n = row.blanks.length || row.parts.filter(p=>p.k==='b').length;
   }
-  customEnsureCat(cat)[r.qtype].push(row);
+  bucket.push(row);
   return row;
 }
 function mergeCustomRows(rows){
@@ -2898,6 +3148,7 @@ function mergeCustomRows(rows){
 /* 删除单题：删数据库行并从 CUSTOM_LIB 移除 */
 async function customDeleteRow(row){
   if(!row || row.id==null) throw new Error('缺少题目 id');
+  if((row.cat || catFromRow(row)) === '注册安全工程师' && !canManageZaBank()){ throw new Error('注安题目仅管理员可删除'); }
   await sbFetch('custom_questions?id=eq.' + encodeURIComponent(row.id), 'DELETE');
   const cat = row.cat || catFromRow(row);
   const c = CUSTOM_LIB[cat];
@@ -2908,8 +3159,16 @@ async function customDeleteRow(row){
 }
 async function loadCustomQuestions(){
   try{
-    const rows=await sbFetch('custom_questions?select=*&order=id.asc');
-    mergeCustomRows(rows);
+    // 分页拉取：Supabase PostgREST 默认单次上限常为1000行，按每页1000循环拉完避免丢题
+    const PAGE=1000;
+    let offset=0;
+    for(let page=0; page<50; page++){
+      const batch=await sbFetch('custom_questions?select=*&order=id.asc&limit='+PAGE+'&offset='+offset);
+      if(!Array.isArray(batch) || !batch.length) break;
+      mergeCustomRows(batch);
+      if(batch.length < PAGE) break;
+      offset += PAGE;
+    }
   }catch(e){ console.warn('custom load fail',e); }
 }
 
@@ -3699,12 +3958,15 @@ async function qgGenerate(quota, onLog){
 }
 
 /* ---------------- 6. 面板 UI ---------------- */
-function openQgenPanel(presetCat){
+function openQgenPanel(presetCat, opts){
+  opts = opts || {};
+  if((presetCat === '注册安全工程师' || opts.fromZa) && !canManageZaBank()){ toast('注安资料生题仅题库管理员开放'); return; }
   const main = document.getElementById('main');
   const cats = qgKnownCats();
   QG.presetCat = presetCat || null;
+  QG.fromZa = !!opts.fromZa;
   const isUpdate = !!presetCat;
-  const headTitle = isUpdate ? ('♻️ 更新题库：' + esc(presetCat)) : '📑 资料生题';
+  const headTitle = QG.fromZa ? ('🧠 注安资料生题（目标：' + esc(presetCat || '注册安全工程师') + '）') : (isUpdate ? ('♻️ 更新题库：' + esc(presetCat)) : '📑 资料生题');
   const catLabel = isUpdate ? '更新目标类目（已锁定，重复题自动跳过，只增不删）' : '题库类目（选文件后自动识别，可手动修改；新类目自动建库）';
   const catInput = isUpdate
     ? `<input id="qgCat" value="${esc(presetCat)}" readonly style="flex:1;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#f2f6f6;color:#555">`
@@ -3715,7 +3977,7 @@ function openQgenPanel(presetCat){
   <div class="card">
     <div class="row"><div><b>${headTitle}</b>
       <div class="muted" style="margin-top:2px">上传 Word / Excel / PDF / TXT，自动抽取知识点生成题库</div></div>
-      <button class="sec-btn" id="qgBack">返回</button></div>
+      <button class="${QG.fromZa?'pri-btn':'sec-btn'}" id="qgBack" ${QG.fromZa?'style="width:auto;margin-top:0;font-weight:800;padding:10px 14px;font-size:14px;white-space:nowrap;flex-shrink:0"':''}>${QG.fromZa?'‹ 返回注安专区':'返回'}</button></div>
   </div>
   <div class="card">
     <label class="muted">资料文件（可多选）</label>
@@ -3742,7 +4004,7 @@ function openQgenPanel(presetCat){
   <button class="pri-btn" id="qgRun">${isUpdate?'♻️ 检索并增量更新':'🧠 一键检索并生成'}</button>
   <div id="qgResult"></div>`;
 
-  document.getElementById('qgBack').onclick = ()=>{ isUpdate ? openMyLibrary() : showAdminPanel(); };
+  document.getElementById('qgBack').onclick = ()=>{ if(QG.fromZa) openZaZone(); else (isUpdate ? openMyLibrary() : showAdminPanel()); };
   document.getElementById('qgFile').onchange = async e=>{
     QG.files = Array.prototype.slice.call(e.target.files);
     document.getElementById('qgFileList').innerHTML = QG.files.map(f=>
@@ -3819,6 +4081,7 @@ function qgKnownCats(){
 
 async function qgRunFromPanel(){
   let cat = document.getElementById('qgCat').value.trim();
+  if(cat === '注册安全工程师' && !canManageZaBank()){ toast('注册安全工程师题库仅管理员可生题'); return; }
   if(!QG.files.length){ toast('请先选择资料文件'); return; }
   // 数量锁死 ∞：四类全部按资料最大化
   const quota = {
@@ -3900,6 +4163,7 @@ function renderQgenResult(){
 async function qgConfirmImport(){
   const btn = document.getElementById('qgImport');
   const cat = QG.cat;
+  if(cat === '注册安全工程师' && !canManageZaBank()){ toast('注册安全工程师题库仅管理员可导入'); return; }
   const srcName = QG.files.map(f=>f.name).join('、').slice(0,80);
   // 分类写进 source_file 前缀，不依赖数据库新增列；不挂技能等级
   const srcTag = '【' + cat + '】' + srcName;
@@ -3922,7 +4186,12 @@ async function qgConfirmImport(){
     }
     mergeCustomRows(inserted);
     toast('已入库 ' + inserted.length + ' 题，分类「' + cat + '」');
-    QG.presetCat ? openMyLibrary() : openQgenPanel();
+    if(QG.fromZa){
+      openZaZone();
+      setTimeout(function(){ toast('资料生成的新题已入库并同步进注安专区！'); }, 900);
+    }else{
+      QG.presetCat ? openMyLibrary() : openQgenPanel();
+    }
   }catch(e){
     btn.disabled = false; btn.textContent = '确认入库';
     toast('入库失败：' + e.message);
@@ -4014,7 +4283,7 @@ function libQuestionHtml(r, num){
   }
   return `<div class="card lib-q">
     <div class="row"><span class="q-type">${tname}</span>
-      <button class="danger-btn lib-del" data-id="${r.id}" data-qtype="${r.qtype}" style="padding:4px 12px">删除</button>
+      ${(typeof catFromRow==='function' && catFromRow(r) === '注册安全工程师' && !canManageZaBank()) ? '' : '<button class="danger-btn lib-del" data-id="' + r.id + '" data-qtype="' + r.qtype + '" style="padding:4px 12px">删除</button>'}
     </div>
     <div class="lib-body">${body}</div>
     <div class="muted" style="font-size:11px;margin-top:6px">来源：${esc(r.source_file||'')}</div>
@@ -4027,6 +4296,9 @@ loadExamTypes()
   .then(loadCustomQuestions)
   .then(()=>{ if(!P && !E) render(); });   // 数据到齐后刷新，让专业入口与题量显示
 render();
+if((location.search || '').indexOf('za=1') >= 0){
+  setTimeout(function(){ openZaZone(); }, 80);
+}
 // 记住本机：普通员工静默拉云端进度，管理员恢复管理模式；都没登录过才弹登录框
 if(S.userId){
   cloudPull(S.userId);

@@ -1,7 +1,7 @@
 {
   "name": "我考·智能刷题系统",
   "short_name": "智能刷题",
-  "description": "输气工技能鉴定刷题与模拟考试",
+  "description": "输气工技能鉴定、消防知识、注册安全工程师（其他安全）一穿四智能刷题与模拟考试",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
