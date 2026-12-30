@@ -1,5 +1,5 @@
 /* 注安一穿四离线缓存 Service Worker：网络优先（弱网/断网回退缓存），不拦截 Supabase 等跨域请求 */
-var CACHE_VER = 'za-pwa-cache-2026-12-30-v8';
+var CACHE_VER = 'za-pwa-cache-2026-12-30-v11';
 var CORE_FILES = ['./index.html', './icon-180.png', './icon-192.png', './manifest.webmanifest'];
 
 self.addEventListener('install', function (event) {

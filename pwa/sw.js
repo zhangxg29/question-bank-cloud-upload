@@ -2,7 +2,7 @@
    作用：让安卓/iOS 满足可安装 PWA 条件，并支持离线打开应用外壳。
    题库与进度来自 Supabase（网络），这类接口一律不缓存，保证数据实时。
    注：/za/ 注安子应用由它自己的 za/sw.js（作用域 /za/）独立缓存，这里完全放行。 */
-const CACHE = 'wk-question-v5';
+const CACHE = 'wk-question-v6';
 const SHELL = [
   './',
   './index.html',

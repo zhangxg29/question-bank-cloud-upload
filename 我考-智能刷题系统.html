@@ -529,7 +529,12 @@ async function cloudPull(userId){
 }
 
 async function cloudLogin(nickname){
+  if(typeof isZaProtectedName === 'function' && isZaProtectedName(nickname) && !window.__zaMgrLoginPass){
+    toast('该姓名为本人专属账号，需验证专属口令');
+    return false;
+  }
   try {
+    window.__zaMgrLoginPass = false;
     let users = await sbFetch('app_users?nickname=eq.'+encodeURIComponent(nickname));
     let uid;
     if(users && users.length){
@@ -554,22 +559,103 @@ const ADMIN_NAME = '滨州管道';
 const ADMIN_PWD = '123';
 let isAdmin = false;
 
+const ZA_MGR_PIN_CFG_KEY = 'WKZA_MGR_CFG_PIN_V1';
+const ZA_MGR_DEFAULT_PIN_HASH = 'ff079693f181065dc0edfce49c2e8cc166893731534f604bafe9e669000a666f';
+function isZaProtectedName(n){ return String(n||'').trim() === '张秀国' || String(n||'').trim().toLowerCase() === 'zxg'; }
+function getCachedMgrPinHash(){
+  try { const c = localStorage.getItem('wk_za_mgr_pin_hash_cache'); if(c && c.length===64) return c; } catch(e){}
+  return ZA_MGR_DEFAULT_PIN_HASH;
+}
+async function pullMgrPinHash(){
+  try {
+    const r = await sbFetch('rpc/za_study_pull', 'POST', { p_sync_key: ZA_MGR_PIN_CFG_KEY });
+    if(r && r.exists && r.payload && typeof r.payload.pinHash === 'string' && r.payload.pinHash.length === 64){
+      try { localStorage.setItem('wk_za_mgr_pin_hash_cache', r.payload.pinHash); } catch(e){}
+      return r.payload.pinHash;
+    }
+  } catch(e){}
+  return getCachedMgrPinHash();
+}
+async function sha256Hex(str){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function verifyZaMgrPin(pin){
+  const p = String(pin||'');
+  if(!p) return false;
+  const hash = await Promise.race([
+    pullMgrPinHash(),
+    new Promise(res=>setTimeout(()=>res(getCachedMgrPinHash()), 6000))
+  ]);
+  const h = await sha256Hex('wk-za-mgr-pin:' + p);
+  return h === hash;
+}
+function openChangeZaMgrPinModal(){
+  openModal(`
+    <h3>修改本人专属口令</h3>
+    <div class="muted" style="margin-bottom:10px;font-size:13px;line-height:1.6">用于「张秀国 / zxg」登录验证与注安题库管理。修改后立即云端生效，其他设备下次登录用新口令。</div>
+    <div style="margin-bottom:10px"><label class="muted" style="font-size:13px">当前口令</label>
+      <input id="oldMgrPin" type="password" placeholder="请输入当前口令" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin-top:4px"></div>
+    <div style="margin-bottom:10px"><label class="muted" style="font-size:13px">新口令（6～32位）</label>
+      <input id="newMgrPin" type="password" placeholder="6～32位，建议字母+数字组合" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin-top:4px"></div>
+    <div style="margin-bottom:14px"><label class="muted" style="font-size:13px">确认新口令</label>
+      <input id="newMgrPin2" type="password" placeholder="再次输入新口令" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin-top:4px"></div>
+    <button class="pri-btn" id="btnSaveMgrPin" style="width:100%">确认修改口令</button>
+    <button class="sec-btn" id="btnBackLoginFromPin" style="width:100%;margin-top:8px">返回登录</button>
+  `);
+  document.getElementById('btnBackLoginFromPin').onclick = ()=>showLogin();
+  document.getElementById('btnSaveMgrPin').onclick = async ()=>{
+    const oldP = document.getElementById('oldMgrPin').value;
+    const p1 = document.getElementById('newMgrPin').value.trim();
+    const p2 = document.getElementById('newMgrPin2').value.trim();
+    if(p1.length < 6 || p1.length > 32){ toast('新口令长度需为 6～32 位'); return; }
+    if(p1 !== p2){ toast('两次输入的新口令不一致'); return; }
+    const btn = document.getElementById('btnSaveMgrPin');
+    btn.disabled = true; btn.textContent = '正在校验并保存…';
+    try {
+      const okOld = await verifyZaMgrPin(oldP);
+      if(!okOld){ toast('当前口令不正确'); btn.disabled = false; btn.textContent = '确认修改口令'; return; }
+      const newHash = await sha256Hex('wk-za-mgr-pin:' + p1);
+      await sbFetch('rpc/za_study_push', 'POST', { p_sync_key: ZA_MGR_PIN_CFG_KEY, p_payload: { pinHash: newHash, updatedAt: Date.now() }, p_device_name: 'PIN_CONFIG' });
+      try { localStorage.setItem('wk_za_mgr_pin_hash_cache', newHash); } catch(e){}
+      toast('专属口令已修改成功！请用新口令登录');
+      showLogin();
+    } catch(e){
+      toast('修改失败：' + (e.message || '网络异常，请重试'));
+      btn.disabled = false; btn.textContent = '确认修改口令';
+    }
+  };
+}
+
 function showLogin(){
   openModal(`
     <h3>员工登录</h3>
     <div class="muted" style="margin-bottom:10px">请输入员工姓名（部门内唯一），登录后方可答题，做题进度自动云同步。</div>
     <input id="loginName" placeholder="请输入员工姓名" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px" value="${S.name||''}">
     <div id="pwdWrap" style="display:none;margin-bottom:12px">
-      <input id="loginPwd" type="password" placeholder="管理员密码" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px">
+      <input id="loginPwd" type="password" placeholder="密码" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px">
     </div>
     <button class="pri-btn" id="btnDoLogin">进 入</button>
+    <div id="mgrPinHelp" style="display:none;margin-top:10px;text-align:right">
+      <button type="button" id="linkChangeMgrPin" class="muted" style="background:none;border:none;font-size:12px;text-decoration:underline;padding:0">修改本人专属口令 ›</button>
+    </div>
   `);
   const nameInput = document.getElementById('loginName');
   const pwdWrap = document.getElementById('pwdWrap');
-  nameInput.focus();
-  nameInput.oninput = ()=>{
-    pwdWrap.style.display = (nameInput.value.trim()===ADMIN_NAME)?'block':'none';
+  const pwdInput = document.getElementById('loginPwd');
+  const helpWrap = document.getElementById('mgrPinHelp');
+  const refreshPwdUI = ()=>{
+    const v = nameInput.value.trim();
+    const isAdminN = v === ADMIN_NAME;
+    const isProt = isZaProtectedName(v);
+    pwdWrap.style.display = (isAdminN || isProt) ? 'block' : 'none';
+    helpWrap.style.display = isProt ? 'block' : 'none';
+    pwdInput.placeholder = isAdminN ? '管理员密码' : '本人专属口令';
   };
+  nameInput.focus();
+  nameInput.oninput = refreshPwdUI;
+  refreshPwdUI();
+  document.getElementById('linkChangeMgrPin').onclick = ()=>openChangeZaMgrPinModal();
   document.getElementById('btnDoLogin').onclick = async ()=>{
     const n = nameInput.value.trim();
     if(!n){ toast('请输入员工姓名'); return; }
@@ -587,8 +673,19 @@ function showLogin(){
       if(pzaA){ openZaZone(); }
       return;
     }
+    const btn = document.getElementById('btnDoLogin');
     isAdmin = false;
+    if(isZaProtectedName(n)){
+      const pwd = document.getElementById('loginPwd').value;
+      btn.disabled = true; btn.textContent = '正在验证口令…';
+      let okPin = false;
+      try { okPin = await verifyZaMgrPin(pwd); } catch(e) { okPin = false; }
+      btn.disabled = false; btn.textContent = '进 入';
+      if(!okPin){ toast('专属口令不正确；普通同事请输入本人姓名登录'); return; }
+      window.__zaMgrLoginPass = true;
+    }
     const ok = await cloudLogin(n);
+    window.__zaMgrLoginPass = false;
     if(ok){
       closeModal(); toast('欢迎，'+n); render();
       var pza = false;
@@ -596,9 +693,8 @@ function showLogin(){
       if(pza){ openZaZone(); }
     }
   };
-  nameInput.addEventListener('keydown', e=>{
-    if(e.key==='Enter') document.getElementById('btnDoLogin').click();
-  });
+  nameInput.addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('btnDoLogin').click(); });
+  pwdInput.addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('btnDoLogin').click(); });
 }
 
 async function showAdminPanel(){
@@ -842,7 +938,7 @@ function questionsForLevel(lvl){
 }
 function levelName(lvl){
   const f = BANK_DATA.levels.find(l=>l.code===lvl);
-  return f ? f.name : lvl;
+  return f ? f.name : (lvl==='common' ? '通用' : lvl);
 }
 // 统计某等级做题情况
 function statForLevel(lvl){
@@ -1366,7 +1462,9 @@ function renderPractice(){
     bodyHtml = `<div class="pq" style="padding:0;line-height:1.9">${esc(q.stem)}</div>`;
   }
   const selfEval = (q.type==='blank'||q.type==='short') && P.mode==='answer' && !answered;
-  const showAnalysis = (P.mode==='blind') || answered;
+  const selfRevealed = !!(P.selfRevealed && P.selfRevealed[q.id]);
+  const showAnalysis = (P.mode==='blind') || answered || selfRevealed;
+  const draftVal = (P.selfDrafts && P.selfDrafts[q.id]) || '';
   const isFav = S.fav.includes(q.id);
   const ansDisplay = q.type==='judge'?(q.answer==='√'?'正确':'错误')
     : q.type==='blank'?blankAns : q.answer;
@@ -1378,14 +1476,21 @@ function renderPractice(){
     </div>
     <div class="card">
       <div><span class="q-type ${typeCls}">${typeLabel}</span><span class="tag">${esc(tagText)}</span></div>
-      ${(q.type==='blank'||q.type==='short')?'':`<div class="q-stem">${q.stem}</div>`}
+      ${(q.type==='blank'||q.type==='short')?'':`<div class="q-stem">${esc(q.stem)}</div>`}
       ${bodyHtml}
-      ${selfEval?`<div style="display:flex;gap:8px;margin-top:12px">
-        <button class="sec-btn" id="selfRight" style="flex:1">我答对了</button>
-        <button class="sec-btn" id="selfWrong" style="flex:1">我答错了</button></div>`:''}
+      ${(selfEval && !selfRevealed)?`<div style="margin-top:12px">
+        <textarea id="selfDraftInput" rows="3" placeholder="可先在此默写要点（也可不写），完成后点击下方按钮核对参考答案" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:14px;line-height:1.6;box-sizing:border-box">${esc(draftVal)}</textarea>
+        <button class="pri-btn" id="btnRevealSelf" style="width:100%;margin-top:8px">📖 核对参考答案并自评</button>
+      </div>`:''}
       <div class="analysis ${showAnalysis?'show':''}">
         <div>✅ 参考答案：<b>${esc(ansDisplay)}</b></div>
       </div>
+      ${(selfEval && selfRevealed)?`<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)">
+        <div class="muted" style="font-size:13px;margin-bottom:8px">请对照上方「参考答案」诚实自评（答错会自动加入错题本）：</div>
+        <div style="display:flex;gap:8px">
+          <button class="sec-btn" id="selfRight" style="flex:1">我答对了</button>
+          <button class="sec-btn" id="selfWrong" style="flex:1">我答错了</button>
+        </div></div>`:''}
       <div class="qnav">
         <button class="prev" id="btnPrev">上一题</button>
         <button class="fav" id="btnFav" title="收藏">${isFav?'★':'☆'}</button>
@@ -1522,25 +1627,38 @@ function showBoxList(kind){
   const ids = kind==='wrong'? S.wrong : S.fav;
   const box = document.getElementById('boxList');
   if(ids.length===0){ box.innerHTML='<div class="empty">暂无内容</div>'; return; }
-  box.innerHTML = ids.map(id=>{
-    const q = QMAP[id];
-    if(!q) return '';
-    return `<div class="list-item" data-qid="${id}">
-      <div>${q.stem.slice(0,80)}${q.stem.length>80?'…':''}</div>
-      <div class="meta">${q.sec_code} ${levelName(q.level)} · 答案 ${q.answer}</div>
+  const validIds = ids.filter(id => !!QMAP[id]);
+  if(validIds.length === 0){
+    box.innerHTML = '<div class="empty">题目数据加载中，正在拉取自定义题库…</div>';
+    if(typeof Box !== 'undefined' && Box._reloadKey !== kind + '_' + ids.length){
+      if(typeof Box !== 'undefined') Box._reloadKey = kind + '_' + ids.length;
+      loadCustomQuestions().then(()=>{ try { showBoxList(kind); } catch(e){} });
+    }
+    return;
+  }
+  const list = validIds.map(id => QMAP[id]);
+  box.innerHTML = list.map((q, k)=>{
+    const lvTxt = q.level ? (' · ' + levelName(q.level)) : '';
+    const secTxt = q.sec_code && q.sec_code !== q.cat ? (q.sec_code + ' ') : (q.cat || q.sec_code || '');
+    return `<div class="list-item" data-idx="${k}">
+      <div>${esc(q.stem.slice(0,80))}${q.stem.length>80?'…':''}</div>
+      <div class="meta">${esc(secTxt)}${lvTxt} · 答案 ${esc(String(q.answer||'').slice(0,40))}${String(q.answer||'').length>40?'…':''}</div>
     </div>`;
   }).join('');
   box.querySelectorAll('.list-item').forEach(el=>{
     el.onclick = ()=>{
+      const k = parseInt(el.dataset.idx, 10) || 0;
       P = {
-        list: ids.map(x=>QMAP[x]).filter(Boolean),
-        idx: ids.indexOf(el.dataset.qid),
+        source: 'custom',
+        cat: kind==='wrong' ? '错题强化' : '收藏练习',
+        list: list,
+        idx: k,
         answers: {},
         mode: 'answer'
       };
       curTab='practice';
       document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
-      document.querySelector('[data-tab=practice]').classList.add('on');
+      const nb = document.querySelector('[data-tab=practice]'); if(nb) nb.classList.add('on');
       render();
     };
   });
@@ -1700,6 +1818,13 @@ function bindPracticeEvents(){
   const answered = P.answers[q.id];
 
   // 填空/简答：自评对错
+  const revealBtn = document.getElementById('btnRevealSelf');
+  if(revealBtn) revealBtn.onclick = ()=>{
+    const ta = document.getElementById('selfDraftInput');
+    P.selfDrafts = P.selfDrafts || {}; if(ta) P.selfDrafts[q.id] = ta.value;
+    P.selfRevealed = P.selfRevealed || {}; P.selfRevealed[q.id] = true;
+    render();
+  };
   const sr=document.getElementById('selfRight');
   if(sr)sr.onclick=()=>{P.answers[q.id]='√';recordAnswer(q,q.answer);render();};
   const sw=document.getElementById('selfWrong');
@@ -1977,6 +2102,7 @@ const CN_NUM = ['一','二','三','四','五','六'];
 const PAPER_PRESETS = {
   quarterly: { parts:{
     single:{n:30,pts:2},
+    multiple:{n:0,pts:2},
     judge:{n:10,pts:1},
     blank:{n:10,pts:3},
     short:{n:0,pts:5}
@@ -1990,7 +2116,7 @@ const PG_TYPE_META = {
   blank:   { cn:'填空题', hint:'请在横线处填写正确答案' },
   short:   { cn:'简答题', hint:'请简要作答' }
 };
-const PG_ORDER = ['single','judge','blank','short'];
+const PG_ORDER = ['single','multiple','judge','blank','short'];
 let CUR_PAPER = null;
 
 function openPaperGenerator(){
@@ -3140,6 +3266,7 @@ function customAddRow(r){
     row.n = row.blanks.length || row.parts.filter(p=>p.k==='b').length;
   }
   bucket.push(row);
+  if(typeof QMAP !== 'undefined'){ QMAP['c' + row.id] = normCustomQ(row); }
   return row;
 }
 function mergeCustomRows(rows){
